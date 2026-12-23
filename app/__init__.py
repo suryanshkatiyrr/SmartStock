@@ -1,10 +1,13 @@
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user
+from flask_migrate import upgrade as alembic_upgrade
 from flask_wtf.csrf import CSRFError
+from sqlalchemy import inspect, text
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.extensions import csrf, limiter, login_manager, migrate
@@ -201,11 +204,54 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
         flash("Your security token expired. Please submit the form again.", "warning")
         return redirect(request.referrer or url_for("dashboard.index"))
 
+    is_flask_db_cmd = (
+        len(sys.argv) > 1
+        and Path(sys.argv[0]).stem.lower().startswith("flask")
+        and "db" in sys.argv[1:]
+    )
+
     if app.config.get("TESTING") or (
         env_name != "production" and os.environ.get("SMARTSTOCK_SKIP_CREATE_ALL") != "1"
     ):
         with app.app_context():
             migrate_sqlite_schema_if_needed(app)
             db.create_all()
+    elif (
+        env_name == "production"
+        and os.environ.get("SMARTSTOCK_SKIP_CREATE_ALL") != "1"
+        and not is_flask_db_cmd
+    ):
+        with app.app_context():
+            _ensure_production_schema_ready()
 
     return app
+
+
+def _schema_needs_phase1_upgrade() -> bool:
+    """Return True if core tables, users.auth_token_version, or audit_logs are missing."""
+    inspector = inspect(db.engine)
+    if not inspector.has_table("users") or not inspector.has_table("audit_logs"):
+        return True
+    user_cols = {col["name"] for col in inspector.get_columns("users")}
+    return "auth_token_version" not in user_cols
+
+
+def _ensure_production_schema_ready() -> None:
+    """
+    Safely apply pending Alembic migrations once on production startup when needed.
+    Uses a PostgreSQL advisory lock so concurrent Gunicorn workers do not race on DDL.
+    """
+    if not _schema_needs_phase1_upgrade():
+        return
+
+    migrations_dir = str(Path(__file__).resolve().parent.parent / "migrations")
+    if db.engine.dialect.name == "postgresql":
+        with db.engine.connect() as lock_conn:
+            lock_conn.execute(text("SELECT pg_advisory_lock(84729104)"))
+            try:
+                if _schema_needs_phase1_upgrade():
+                    alembic_upgrade(directory=migrations_dir)
+            finally:
+                lock_conn.execute(text("SELECT pg_advisory_unlock(84729104)"))
+    else:
+        alembic_upgrade(directory=migrations_dir)
