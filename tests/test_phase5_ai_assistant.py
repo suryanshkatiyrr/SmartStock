@@ -553,10 +553,11 @@ def test_floating_widget_rendered_across_pages_and_no_sidebar_link(app, auth_cli
     assert login_page.status_code == 200
     assert b"ssChatRoot" not in login_page.data
 
-    # Authenticated dashboard & operational pages include floating widget without sidebar AI Assistant entry
-    for url in ("/", "/products/", "/reports/", "/ai/", "/settings/"):
+    # Authenticated dashboard & operational pages include global language selector & floating widget
+    for url in ("/dashboard", "/products/", "/reports/", "/ai/", "/settings/"):
         resp = auth_client.get(url)
         assert resp.status_code == 200
+        assert b'id="ssGlobalLangSelect"' in resp.data
         assert b'id="ssChatRoot"' in resp.data
         assert b'id="ssChatLauncher"' in resp.data
         assert b'id="ssChatWidget"' in resp.data
@@ -566,7 +567,20 @@ def test_floating_widget_rendered_across_pages_and_no_sidebar_link(app, auth_cli
         assert b'id="ssChatClearBtn"' in resp.data
         assert b'id="ssChatLanguage"' in resp.data
         assert b'<option value="en" selected>English</option>' in resp.data
-        assert "हिंदी (Hindi)".encode("utf-8") in resp.data
+        for expected_opt in (
+            "हिंदी (Hindi)",
+            "मराठी (Marathi)",
+            "বাংলা (Bengali)",
+            "தமிழ் (Tamil)",
+            "తెలుగు (Telugu)",
+            "ગુજરાતી (Gujarati)",
+            "ಕನ್ನಡ (Kannada)",
+            "ਪੰਜਾਬੀ (Punjabi)",
+            "മലയാളം (Malayalam)",
+            "Español (Spanish)",
+            "Français (French)",
+        ):
+            assert expected_opt.encode("utf-8") in resp.data
         # Sidebar link entry replaced by floating widget
         assert b'href="/assistant/"' not in resp.data
 
@@ -591,9 +605,36 @@ def test_assistant_language_selector_persistence_and_strict_enforcement(app, aut
         "मेरा अनुमानित सकल लाभ कितना है?",
     ]
 
-    # Unsupported languages strictly rejected
-    bad_lang = auth_client.post("/assistant/api/preferences", json={"language": "fr"})
+    # Unsupported language code rejected
+    bad_lang = auth_client.post("/assistant/api/preferences", json={"language": "xx"})
     assert bad_lang.status_code == 400
+
+    # Switch to Marathi and verify dashboard UI localization + Marathi assistant responses + persistence
+    mr_pref = auth_client.post("/assistant/api/preferences", json={"language": "mr"})
+    assert mr_pref.status_code == 200
+    assert mr_pref.get_json()["language"] == "mr"
+    mr_dash = auth_client.get("/dashboard")
+    assert mr_dash.status_code == 200
+    assert "डॅशबोर्ड".encode("utf-8") in mr_dash.data
+    assert "उत्पादने".encode("utf-8") in mr_dash.data
+    mr_chat = auth_client.post(
+        "/assistant/api/chat",
+        json={"message": "या महिन्यात माझी एकूण विक्री किती झाली?", "language": "mr"},
+    ).get_json()
+    assert mr_chat["language"] == "mr"
+    assert mr_chat["intent"] == "sales_summary"
+    assert "एकूण उत्पन्न" in mr_chat["assistant_message"]["content"]
+
+    # Verify Spanish, French, and Tamil assistant responses work natively
+    for code, prompt, expected_snippet in (
+        ("es", "¿Cuáles son mis ventas totales este mes?", "Resumen de Ventas"),
+        ("fr", "Quelles sont mes ventes totales ce mois-ci ?", "Résumé des Ventes"),
+        ("ta", "இந்த மாதம் எனது மொத்த விற்பனை எவ்வளவு?", "விற்பனை சுருக்கம்"),
+    ):
+        res = auth_client.post("/assistant/api/chat", json={"message": prompt, "language": code}).get_json()
+        assert res["success"] is True
+        assert res["language"] == code
+        assert expected_snippet in res["assistant_message"]["content"]
 
     # Switch to Hindi and verify DB persistence across pages and fresh login session
     pref = auth_client.post("/assistant/api/preferences", json={"language": "hi"})

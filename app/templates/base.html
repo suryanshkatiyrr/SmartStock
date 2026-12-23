@@ -35,29 +35,29 @@
       </a>
 
       <nav class="sidebar-nav" aria-label="Main Navigation">
-        <div class="sidebar-section-label">Overview</div>
+        <div class="sidebar-section-label">{{ t('nav.overview') }}</div>
         <a href="{{ url_for('dashboard.index') }}"
            class="sidebar-link {% if request.blueprint == 'dashboard' %}active{% endif %}">
           <i class="bi bi-grid-1x2-fill"></i>
-          <span>Dashboard</span>
+          <span>{{ t('nav.dashboard') }}</span>
         </a>
 
-        <div class="sidebar-section-label">Catalog &amp; Stock</div>
+        <div class="sidebar-section-label">{{ t('nav.catalog_stock') }}</div>
         {% if can('inventory.view') %}
         <a href="{{ url_for('products.index') }}"
            class="sidebar-link {% if request.blueprint == 'products' %}active{% endif %}">
           <i class="bi bi-box-seam-fill"></i>
-          <span>Products</span>
+          <span>{{ t('nav.products') }}</span>
         </a>
         <a href="{{ url_for('categories.index') }}"
            class="sidebar-link {% if request.blueprint == 'categories' %}active{% endif %}">
           <i class="bi bi-tags-fill"></i>
-          <span>Categories</span>
+          <span>{{ t('nav.categories') }}</span>
         </a>
         <a href="{{ url_for('inventory.index') }}"
            class="sidebar-link {% if request.blueprint == 'inventory' %}active{% endif %}">
           <i class="bi bi-layers-fill"></i>
-          <span>Inventory</span>
+          <span>{{ t('nav.inventory') }}</span>
           {% if low_stock_badge_count > 0 %}
             <span class="sidebar-badge" title="Low or out-of-stock products">{{ low_stock_badge_count }}</span>
           {% endif %}
@@ -67,75 +67,75 @@
         <a href="{{ url_for('purchases.index') }}"
            class="sidebar-link {% if request.blueprint == 'purchases' %}active{% endif %}">
           <i class="bi bi-truck"></i>
-          <span>Purchases</span>
+          <span>{{ t('nav.purchases') }}</span>
         </a>
         {% endif %}
         {% if can('suppliers.view') %}
         <a href="{{ url_for('suppliers.index') }}"
            class="sidebar-link {% if request.blueprint == 'suppliers' %}active{% endif %}">
           <i class="bi bi-building"></i>
-          <span>Suppliers</span>
+          <span>{{ t('nav.suppliers') }}</span>
         </a>
         {% endif %}
 
         {% if can('pos.sell') or can('invoices.view') or can('customers.view') %}
-        <div class="sidebar-section-label">Commerce</div>
+        <div class="sidebar-section-label">{{ t('nav.commerce') }}</div>
         {% if can('pos.sell') %}
         <a href="{{ url_for('sales.new') }}"
            class="sidebar-link {% if request.endpoint == 'sales.new' %}active{% endif %}">
           <i class="bi bi-calculator-fill"></i>
-          <span>POS Billing</span>
+          <span>{{ t('nav.pos_billing') }}</span>
         </a>
         {% endif %}
         {% if can('invoices.view') or can('pos.sell') %}
         <a href="{{ url_for('sales.index') }}"
            class="sidebar-link {% if request.blueprint == 'sales' and request.endpoint != 'sales.new' %}active{% endif %}">
           <i class="bi bi-cart-check-fill"></i>
-          <span>Sales</span>
+          <span>{{ t('nav.sales') }}</span>
         </a>
         {% endif %}
         {% if can('customers.view') %}
         <a href="{{ url_for('customers.index') }}"
            class="sidebar-link {% if request.blueprint == 'customers' %}active{% endif %}">
           <i class="bi bi-people-fill"></i>
-          <span>Customers</span>
+          <span>{{ t('nav.customers') }}</span>
         </a>
         {% endif %}
         {% if can('invoices.view') or can('pos.sell') %}
         <a href="{{ url_for('invoices.index') }}"
            class="sidebar-link {% if request.blueprint == 'invoices' %}active{% endif %}">
           <i class="bi bi-receipt-cutoff"></i>
-          <span>Invoices</span>
+          <span>{{ t('nav.invoices') }}</span>
         </a>
         {% endif %}
         {% endif %}
 
-        <div class="sidebar-section-label">Finance &amp; Admin</div>
+        <div class="sidebar-section-label">{{ t('nav.finance_admin') }}</div>
         {% if can('expenses.view') %}
         <a href="{{ url_for('expenses.index') }}"
            class="sidebar-link {% if request.blueprint == 'expenses' %}active{% endif %}">
           <i class="bi bi-wallet2"></i>
-          <span>Expenses</span>
+          <span>{{ t('nav.expenses') }}</span>
         </a>
         {% endif %}
         {% if can('reports.view') %}
         <a href="{{ url_for('reports.index') }}"
            class="sidebar-link {% if request.blueprint == 'reports' %}active{% endif %}">
           <i class="bi bi-bar-chart-line-fill"></i>
-          <span>Reports</span>
+          <span>{{ t('nav.reports') }}</span>
         </a>
         {% endif %}
         {% if can('ai.view') %}
         <a href="{{ url_for('ai.index') }}"
            class="sidebar-link {% if request.blueprint == 'ai' %}active{% endif %}">
           <i class="bi bi-cpu-fill"></i>
-          <span>AI Intelligence</span>
+          <span>{{ t('nav.ai_intelligence') }}</span>
         </a>
         {% endif %}
         <a href="{{ url_for('settings.index') }}"
            class="sidebar-link {% if request.blueprint == 'settings' %}active{% endif %}">
           <i class="bi bi-gear-fill"></i>
-          <span>Settings</span>
+          <span>{{ t('nav.settings') }}</span>
         </a>
       </nav>
 
@@ -153,7 +153,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="sidebar-link sidebar-logout">
             <i class="bi bi-box-arrow-right"></i>
-            <span>Logout</span>
+            <span>{{ t('nav.logout') }}</span>
           </button>
         </form>
       </div>
@@ -177,9 +177,23 @@
         </div>
 
         <div class="d-flex align-items-center gap-2 gap-md-3">
+          {% if current_user.is_authenticated and can('assistant.use') %}
+          <div class="topbar-lang-wrap" title="{{ t('topbar.language') }}">
+            <i class="bi bi-translate text-primary"></i>
+            <select id="ssGlobalLangSelect"
+                    class="topbar-lang-select"
+                    aria-label="{{ t('topbar.language') }}"
+                    data-preferences-url="{{ url_for('assistant.api_preferences') }}">
+              {% for opt in language_options %}
+                <option value="{{ opt.code }}" {% if active_language == opt.code %}selected{% endif %}>{{ opt.label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          {% endif %}
+
           <button type="button" id="pwaInstallBtn" class="btn btn-soft btn-sm d-none align-items-center gap-1" title="Install SmartStock App">
             <i class="bi bi-download"></i>
-            <span class="d-none d-md-inline">Install App</span>
+            <span class="d-none d-md-inline">{{ t('topbar.install_app') }}</span>
           </button>
 
           {% if low_stock_badge_count > 0 %}
@@ -187,14 +201,14 @@
                class="btn btn-sm btn-soft d-none d-md-inline-flex align-items-center gap-2"
                data-bs-toggle="tooltip" title="Review items below minimum stock threshold">
               <span class="rounded-circle bg-warning d-inline-block" style="width: 8px; height: 8px;"></span>
-              <span>{{ low_stock_badge_count }} Stock Alert{% if low_stock_badge_count != 1 %}s{% endif %}</span>
+              <span>{{ low_stock_badge_count }} {{ t('topbar.stock_alert') if low_stock_badge_count == 1 else t('topbar.stock_alerts') }}</span>
             </a>
           {% endif %}
 
           {% if can('pos.sell') %}
           <a href="{{ url_for('sales.new') }}" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 px-3">
             <i class="bi bi-plus-lg"></i>
-            <span>New Sale</span>
+            <span>{{ t('topbar.new_sale') }}</span>
           </a>
           {% endif %}
 
@@ -211,12 +225,12 @@
                 </li>
                 <li>
                   <a class="dropdown-item" href="{{ url_for('settings.index') }}">
-                    <i class="bi bi-gear me-2 text-muted"></i>Store &amp; Account Settings
+                    <i class="bi bi-gear me-2 text-muted"></i>{{ t('topbar.store_settings') }}
                   </a>
                 </li>
                 <li>
                   <a class="dropdown-item" href="{{ url_for('reports.index') }}">
-                    <i class="bi bi-graph-up me-2 text-muted"></i>Business Reports
+                    <i class="bi bi-graph-up me-2 text-muted"></i>{{ t('topbar.business_reports') }}
                   </a>
                 </li>
                 <li><hr class="dropdown-divider"></li>
@@ -224,7 +238,7 @@
                   <form action="{{ url_for('auth.logout') }}" method="POST" class="m-0">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="dropdown-item text-danger">
-                      <i class="bi bi-box-arrow-right me-2"></i>Sign Out
+                      <i class="bi bi-box-arrow-right me-2"></i>{{ t('topbar.sign_out') }}
                     </button>
                   </form>
                 </li>
@@ -327,8 +341,9 @@
         </div>
         <div class="ss-chat-controls">
           <select id="ssChatLanguage" class="ss-chat-lang-select" aria-label="Assistant Language">
-            <option value="en" {% if (current_user.assistant_language or 'en') == 'en' %}selected{% endif %}>English</option>
-            <option value="hi" {% if current_user.assistant_language == 'hi' %}selected{% endif %}>हिंदी (Hindi)</option>
+            {% for opt in language_options %}
+              <option value="{{ opt.code }}" {% if active_language == opt.code %}selected{% endif %}>{{ opt.label }}</option>
+            {% endfor %}
           </select>
           <button type="button" class="ss-chat-icon-btn" id="ssChatClearBtn" title="Clear conversation" aria-label="Clear conversation">
             <i class="bi bi-trash3"></i>

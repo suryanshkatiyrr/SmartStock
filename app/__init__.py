@@ -11,6 +11,7 @@ from sqlalchemy import inspect, text
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.extensions import csrf, limiter, login_manager, migrate
+from app.i18n import LANGUAGE_OPTIONS, normalize_language, translate_ui
 from app.migrations import migrate_sqlite_schema_if_needed
 from app.models import Organization, OrganizationMember, Product, ProductBatch, StoreSetting, User, db
 from app.routes import ALL_BLUEPRINTS
@@ -161,6 +162,16 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
                 return False
             return has_permission(permission, role=membership.role)
 
+        active_lang = "en"
+        try:
+            if current_user.is_authenticated:
+                active_lang = normalize_language(getattr(current_user, "assistant_language", "en"))
+        except Exception:
+            active_lang = "en"
+
+        def t(key: str, default: str | None = None) -> str:
+            return translate_ui(key, active_lang, default)
+
         return {
             "store_settings": store,
             "current_org": org,
@@ -171,6 +182,9 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
             "expiring_batch_count": expiring_count,
             "current_year": datetime.now(timezone.utc).year,
             "paginate_url": paginate_url,
+            "active_language": active_lang,
+            "language_options": LANGUAGE_OPTIONS,
+            "t": t,
         }
 
     @app.errorhandler(404)

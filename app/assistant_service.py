@@ -10,6 +10,13 @@ from flask import current_app
 from sqlalchemy import func
 
 from app.ai_engine import get_ai_intelligence_bundle
+from app.i18n import (
+    EXTRA_LANG_LABELS,
+    LANGUAGE_MAP,
+    SUGGESTED_QUESTIONS_BY_LANG,
+    SUPPORTED_LANGUAGES,
+    normalize_language,
+)
 from app.models import (
     AssistantConversation,
     AssistantMessage,
@@ -29,22 +36,6 @@ from app.tenancy import has_permission
 
 MAX_PROMPT_LENGTH = 1000
 MAX_HISTORY_FOR_LLM = 8
-SUPPORTED_LANGUAGES = ("en", "hi")
-
-SUGGESTED_QUESTIONS_BY_LANG: dict[str, list[str]] = {
-    "en": [
-        "What are my total sales this month?",
-        "Which products need restocking?",
-        "Show my best-selling products.",
-        "What is my estimated gross profit?",
-    ],
-    "hi": [
-        "इस महीने मेरी कुल बिक्री कितनी है?",
-        "किन उत्पादों का स्टॉक कम है?",
-        "सबसे ज्यादा बिकने वाले उत्पाद कौन से हैं?",
-        "मेरा अनुमानित सकल लाभ कितना है?",
-    ],
-}
 
 # Backward-compatible alias
 SUGGESTED_QUESTIONS = SUGGESTED_QUESTIONS_BY_LANG["en"]
@@ -72,18 +63,6 @@ _SQL_PROBE_RE = re.compile(
     r"\b(select\s+.+\s+from|drop\s+table|delete\s+from|insert\s+into|update\s+\w+\s+set|alter\s+table|union\s+select|--|;)\b",
     re.IGNORECASE,
 )
-
-
-def normalize_language(raw_lang: str | None, *, strict: bool = False) -> str:
-    """Validate and normalize assistant language strictly to 'en' or 'hi'."""
-    val = (raw_lang or "").strip().lower()
-    if not val:
-        return "en"
-    if val in SUPPORTED_LANGUAGES:
-        return val
-    if strict:
-        raise ValueError("Unsupported language. Only English ('en') and Hindi ('hi') are supported.")
-    return "en"
 
 
 def get_user_assistant_language(user_id: int) -> str:
@@ -231,48 +210,48 @@ def classify_intent(prompt: str, org_id: int) -> tuple[str, dict]:
         if "reorder" not in q and "रीऑर्डर" not in q:
             return "recommendations", {"period": period}
 
-    if any(k in q for k in ("reorder", "restock", "replenish", "order more", "what should i buy", "रीऑर्डर", "फिर से मंगवा")):
+    if any(k in q for k in ("reorder", "restock", "replenish", "order more", "what should i buy", "रीऑर्डर", "फिर से मंगवा", "पुनः ऑर्डर", "reordenar", "réapprovisionner")):
         return "reorder_suggestions", {"period": period}
 
-    if any(k in q for k in ("forecast", "demand prediction", "predict demand", "future demand", "पूर्वानुमान", "डिमांड फोरकास्ट", "मांग अनुमान", "भविष्य की मांग")):
-        horizon = 30 if ("30" in q or "month" in q or "महीने" in q) else (7 if ("7" in q or "week" in q or "सप्ताह" in q) else 15)
+    if any(k in q for k in ("forecast", "demand prediction", "predict demand", "future demand", "पूर्वानुमान", "डिमांड फोरकास्ट", "मांग अनुमान", "भविष्य की मांग", "अंदाज", "পূর্বাভাস", "கணிப்பு", "అంచనా", "અંદાજ", "ಮುನ್ಸೂಚನೆ", "ਅੰਦਾਜ਼ਾ", "പ്രവചനം", "pronóstico", "prévision")):
+        horizon = 30 if ("30" in q or "month" in q or "महीने" in q or "महिन" in q) else (7 if ("7" in q or "week" in q or "सप्ताह" in q) else 15)
         return "demand_forecast", {"horizon": horizon}
 
-    if any(k in q for k in ("low demand", "slow moving", "slow-moving", "dead stock", "not selling", "declining demand", "worst", "least selling", "low performing", "कम मांग", "धीमी बिक्री", "डेड स्टॉक", "नहीं बिक")):
+    if any(k in q for k in ("low demand", "slow moving", "slow-moving", "dead stock", "not selling", "declining demand", "worst", "least selling", "low performing", "कम मांग", "धीमी बिक्री", "डेड स्टॉक", "नहीं बिक", "कमी मागणी", "কম চাহিদা", "குறைந்த தேவை", "తక్కువ డిమాండ్", "ઓછી માંગ", "ಕಡಿಮೆ ಬೇಡಿಕೆ", "ਘੱਟ ਮੰਗ", "കുറഞ്ഞ ഡിമാൻഡ്", "baja demanda", "faible demande")):
         return "low_demand_products", {"period": period}
 
-    if any(k in q for k in ("running out", "out of stock", "low stock", "stock alert", "shortage", "empty stock", "स्टॉक कम", "कम स्टॉक", "खत्म", "स्टॉक खत्म")):
+    if any(k in q for k in ("running out", "out of stock", "low stock", "stock alert", "shortage", "empty stock", "स्टॉक कम", "कम स्टॉक", "खत्म", "स्टॉक खत्म", "स्टॉक कमी", "स्टॉक संप", "স্টক কম", "கையிருப்பு குறை", "స్టాక్ తక్కువ", "સ્ટોક ઓછો", "ಸ್ಟಾಕ್ ಕಡಿಮೆ", "ਸਟਾਕ ਘੱਟ", "സ്റ്റോക്ക് കുറവ", "bajo stock", "stock faible", "rupture")):
         return "low_or_out_of_stock", {"period": period}
 
-    if any(k in q for k in ("inventory value", "stock value", "valuation", "worth of inventory", "how much stock value", "इन्वेंटरी मूल्य", "स्टॉक मूल्य", "स्टॉक कीमत")):
+    if any(k in q for k in ("inventory value", "stock value", "valuation", "worth of inventory", "how much stock value", "इन्वेंटरी मूल्य", "स्टॉक मूल्य", "स्टॉक कीमत", "इन्व्हेंटरी मूल्य", "স্টক মূল্য", "சரக்கு மதிப்பு", "ఇన్వెంటరీ విలువ", "સ્ટોક મૂલ્ય", "ಇನ್ವೆಂಟರಿ ಮೌಲ್ಯ", "ਇਨਵੈਂਟਰੀ ਮੁੱਲ", "ഇൻവെന്ററി മൂല്യം", "valoración", "valorisation")):
         return "inventory_valuation", {"period": period}
 
-    if any(k in q for k in ("customer", "udhaar", "receivable", "owe me", "due from customer", "credit balance", "ग्राहक", "उधार")):
-        if any(k in q for k in ("balance", "due", "owe", "udhaar", "outstanding", "pending", "credit", "बकाया", "उधार", "बाकी")):
+    if any(k in q for k in ("customer", "udhaar", "receivable", "owe me", "due from customer", "credit balance", "ग्राहक", "उधार", "থকবাকী", "বকেয়া", "வாடிக்கையாளர்", "కస్టమర్", "ગ્રાહક", "ಗ್ರಾಹಕ", "ਗਾਹਕ", "ഉപഭോക്ത", "clientes", "clients")):
+        if any(k in q for k in ("balance", "due", "owe", "udhaar", "outstanding", "pending", "credit", "बकाया", "उधार", "बाकी", "थकबाकी", "বকেয়া", "நிலுவை", "బకాయి", "બાકી", "ಬಾಕಿ", "ਬਕਾਇਆ", "കുടിശ്ശിക", "saldo", "créance")):
             return "customer_balances", {"period": period}
 
-    if any(k in q for k in ("supplier", "vendor", "payable", "pending payment", "owe supplier", "pending supplier", "सप्लायर", "आपूर्तिकर्ता", "देय")):
+    if any(k in q for k in ("supplier", "vendor", "payable", "pending payment", "owe supplier", "pending supplier", "सप्लायर", "आपूर्तिकर्ता", "देय", "पुरवठादार", "সরবরাহকারী", "சப்ளையர்", "సరఫరాదారు", "સપ્લાયર", "ಪೂರೈಕೆದಾರ", "ਸਪਲਾਇਰ", "വിതരണ", "proveedores", "fournisseurs")):
         return "supplier_payables", {"period": period}
 
-    if any(k in q for k in ("gross profit", "net profit", "profit", "margin", "earnings", "सकल लाभ", "लाभ", "मुनाफा", "शुद्ध लाभ")):
+    if any(k in q for k in ("gross profit", "net profit", "profit", "margin", "earnings", "सकल लाभ", "लाभ", "मुनाफा", "शुद्ध लाभ", "नफा", "লাভ", "லாபம்", "లాభం", "નફો", "ಲಾಭ", "ਮੁਨਾਫ਼ਾ", "ലാഭം", "beneficio", "ganancia", "bénéfice")):
         return "gross_profit", {"period": period}
 
-    if any(k in q for k in ("expense", "spending", "overhead", "rent", "utility", "cost spent", "खर्च", "व्यय")):
+    if any(k in q for k in ("expense", "spending", "overhead", "rent", "utility", "cost spent", "खर्च", "व्यय", "ব্যয়", "செலவு", "ఖర్చు", "ખર્ચ", "ವೆಚ್ಚ", "ਖਰਚ", "ചെലവ്", "gastos", "dépenses")):
         return "expense_summary", {"period": period}
 
-    if any(k in q for k in ("purchase", "procurement", "po ", "purchase order", "खरीद", "परचेज")):
+    if any(k in q for k in ("purchase", "procurement", "po ", "purchase order", "खरीद", "परचेज", "खरेदी", "ক্রয়", "கொள்முதல்", "కొనుగో", "ખરીદી", "ಖರೀದಿ", "ਖਰੀਦ", "വാങ്ങൽ", "compras", "achats")):
         return "purchase_summary", {"period": period}
 
-    if any(k in q for k in ("sold the most", "best selling", "best-selling", "top selling", "top product", "most sold", "popular product", "सबसे ज्यादा बिकने", "बेस्ट सेलिंग", "टॉप प्रोडक्ट")):
+    if any(k in q for k in ("sold the most", "best selling", "best-selling", "top selling", "top product", "most sold", "popular product", "सबसे ज्यादा बिकने", "बेस्ट सेलिंग", "टॉप प्रोडक्ट", "जास्त विकली", "বেশি বিক্রি", "அதிகம் விற்பனை", "అత్యధికంగా అమ్ము", "સૌથી વધુ વેચા", "ಅತಿ ಹೆಚ್ಚು ಮಾರಾಟ", "ਸਭ ਤੋਂ ਵੱਧ ਵਿਕਣ", "ഏറ്റവും കൂടുതൽ വിറ്റ", "más vendidos", "plus vendus")):
         return "top_products", {"period": period}
 
     matched_product = _match_org_product(text, org_id)
     if matched_product and any(
-        k in q for k in ("stock", "sell", "sold", "sales", "price", "forecast", "how is", "about", "status", "left", "बिक्री", "स्टॉक")
+        k in q for k in ("stock", "sell", "sold", "sales", "price", "forecast", "how is", "about", "status", "left", "बिक्री", "स्टॉक", "विक्री", "অবস্থা", "விற்பனை", "అమ్మకాలు", "વેચાણ", "ಮಾರಾಟ", "ਵਿਕਰੀ", "വിൽപ്പന", "ventas", "ventes")
     ):
         return "product_lookup", {"product_id": matched_product.id}
 
-    if any(k in q for k in ("sale", "sales", "revenue", "turnover", "billing", "invoice", "business summary", "overview", "बिक्री", "राजस्व", "सेल")):
+    if any(k in q for k in ("sale", "sales", "revenue", "turnover", "billing", "invoice", "business summary", "overview", "बिक्री", "राजस्व", "सेल", "विक्री", "একুণ", "বিক্রি", "விற்பனை", "అమ్మకాలు", "વેચાણ", "ಮಾರಾಟ", "ਵਿਕਰੀ", "വിൽപ്പന", "ventas", "ingresos", "ventes")):
         return "sales_summary", {"period": period}
 
     if matched_product:
@@ -1383,6 +1362,170 @@ def _build_facts_and_reply(
     return {"intent": "unsupported_query", "answer": answer, "facts": {}, "basis": []}
 
 
+def _format_extra_language_result(result: dict, currency: str, lang: str) -> dict:
+    """Translate structured business facts into any extra supported language cleanly."""
+    labels = EXTRA_LANG_LABELS.get(lang)
+    if not labels:
+        return result
+    intent = result.get("intent", "unsupported_query")
+    facts = result.get("facts") or {}
+
+    if intent == "sales_summary":
+        orders = facts.get("total_orders", 0)
+        rev = _fmt_money(facts.get("total_revenue", 0), currency)
+        aov = _fmt_money(facts.get("avg_order_value", 0), currency)
+        if orders == 0:
+            answer = f"{labels['sales_header']} ({facts.get('period_label', '')}):\n- {labels['no_sales']} ({rev})."
+        else:
+            answer = (
+                f"{labels['sales_header']} ({facts.get('period_label', '')}):\n"
+                f"- {labels['revenue']}: {rev} ({orders} {labels['invoices']})\n"
+                f"- {labels['avg_order']}: {aov}\n"
+                f"- {labels['discounts']}: {_fmt_money(facts.get('discounts', 0), currency)} | {labels['tax']}: {_fmt_money(facts.get('tax', 0), currency)}"
+            )
+        basis = [
+            {"label": labels["revenue"], "value": rev},
+            {"label": labels["invoices"], "value": str(orders)},
+            {"label": labels["avg_order"], "value": aov},
+        ]
+    elif intent == "compare_months":
+        cur_m = facts.get("current_month", "")
+        prev_m = facts.get("previous_month", "")
+        cur_r = _fmt_money(facts.get("current_revenue", 0), currency)
+        prev_r = _fmt_money(facts.get("previous_revenue", 0), currency)
+        answer = (
+            f"{labels['month_compare']} ({cur_m} vs {prev_m}):\n"
+            f"- {labels['revenue']}: {cur_r} vs {prev_r}\n"
+            f"- {labels['invoices']}: {facts.get('current_orders', 0)} vs {facts.get('previous_orders', 0)}\n"
+            f"- {labels['gross_profit']}: {_fmt_money(facts.get('current_gross_profit', 0), currency)} vs {_fmt_money(facts.get('previous_gross_profit', 0), currency)}\n"
+            f"- {labels['net_profit']}: {_fmt_money(facts.get('current_net_profit', 0), currency)} vs {_fmt_money(facts.get('previous_net_profit', 0), currency)}"
+        )
+        basis = [{"label": cur_m, "value": cur_r}, {"label": prev_m, "value": prev_r}]
+    elif intent == "top_products":
+        items = facts.get("top_products") or []
+        if not items:
+            answer = f"{labels['top_products']}: {labels['no_sales']}"
+        else:
+            lines = [f"{labels['top_products']} ({facts.get('period_label', '')}):"]
+            for idx, r in enumerate(items[:7], start=1):
+                lines.append(f"{idx}. {r['name']} ({r['sku']}): {r['units_sold']} {labels['units']} | {_fmt_money(r['revenue'], currency)}")
+            answer = "\n".join(lines)
+        basis = [{"label": labels["top_products"], "value": str(len(items))}]
+    elif intent == "low_or_out_of_stock":
+        out_list = facts.get("out_of_stock") or []
+        low_list = facts.get("low_stock") or []
+        lines = [
+            f"{labels['stock_alerts']} ({facts.get('total_active', 0)} {labels['active_skus']}):",
+            f"- {labels['out_of_stock']}: {len(out_list)} | {labels['low_stock']}: {len(low_list)}",
+        ]
+        for p in out_list[:5]:
+            lines.append(f"  - {p['name']} ({p['sku']}): 0 (min {p['min']})")
+        for p in low_list[:7]:
+            lines.append(f"  - {p['name']} ({p['sku']}): {p['qty']} (min {p['min']})")
+        answer = "\n".join(lines)
+        basis = [
+            {"label": labels["out_of_stock"], "value": str(len(out_list))},
+            {"label": labels["low_stock"], "value": str(len(low_list))},
+        ]
+    elif intent == "gross_profit":
+        rev = _fmt_money(facts.get("revenue", 0), currency)
+        cogs = _fmt_money(facts.get("cogs", 0), currency)
+        gross = _fmt_money(facts.get("gross_profit", 0), currency)
+        exp = _fmt_money(facts.get("expenses", 0), currency)
+        net = _fmt_money(facts.get("net_profit", 0), currency)
+        answer = (
+            f"{labels['profit_header']} ({facts.get('period_label', '')}):\n"
+            f"- {labels['revenue']}: {rev}\n"
+            f"- {labels['cogs']}: {cogs}\n"
+            f"- {labels['gross_profit']}: {gross}\n"
+            f"- {labels['expenses']}: {exp}\n"
+            f"- {labels['net_profit']}: {net}"
+        )
+        basis = [
+            {"label": labels["revenue"], "value": rev},
+            {"label": labels["gross_profit"], "value": gross},
+            {"label": labels["net_profit"], "value": net},
+        ]
+    elif intent == "low_demand_products":
+        dead = facts.get("dead_stock") or []
+        slow = facts.get("slow_moving") or []
+        lines = [
+            f"{labels['low_demand']}:",
+            f"- {labels['dead_stock']}: {len(dead)} | {labels['slow_moving']}: {len(slow)}",
+        ]
+        for item in (dead + slow)[:6]:
+            lines.append(f"  - {item['name']} ({item['sku']})")
+        answer = "\n".join(lines)
+        basis = [
+            {"label": labels["dead_stock"], "value": str(len(dead))},
+            {"label": labels["slow_moving"], "value": str(len(slow))},
+        ]
+    elif intent == "inventory_valuation":
+        cost_v = _fmt_money(facts.get("cost_valuation", 0), currency)
+        ret_v = _fmt_money(facts.get("retail_valuation", 0), currency)
+        answer = (
+            f"{labels['valuation_header']} ({facts.get('active_skus', 0)} {labels['active_skus']}, {facts.get('total_units', 0)} {labels['units']}):\n"
+            f"- {labels['cost_value']}: {cost_v}\n"
+            f"- {labels['retail_value']}: {ret_v}"
+        )
+        basis = [{"label": labels["cost_value"], "value": cost_v}, {"label": labels["retail_value"], "value": ret_v}]
+    elif intent == "customer_balances":
+        tot = _fmt_money(facts.get("total_receivable", 0), currency)
+        lines = [f"{labels['customer_due']} ({facts.get('customers_with_due', 0)}): {tot}"]
+        for c in (facts.get("top_due") or [])[:6]:
+            lines.append(f"- {c['name']}: {_fmt_money(c['due'], currency)}")
+        answer = "\n".join(lines)
+        basis = [{"label": labels["customer_due"], "value": tot}]
+    elif intent == "supplier_payables":
+        tot = _fmt_money(facts.get("total_payable", 0), currency)
+        lines = [f"{labels['supplier_due']} ({facts.get('suppliers_with_due', 0)}): {tot}"]
+        for s in (facts.get("top_payables") or [])[:6]:
+            lines.append(f"- {s['name']}: {_fmt_money(s['due'], currency)}")
+        answer = "\n".join(lines)
+        basis = [{"label": labels["supplier_due"], "value": tot}]
+    elif intent == "expense_summary":
+        tot = _fmt_money(facts.get("total_amount", 0), currency)
+        answer = f"{labels['expense_header']} ({facts.get('period_label', '')}): {tot} ({facts.get('count', 0)})"
+        basis = [{"label": labels["expenses"], "value": tot}]
+    elif intent == "purchase_summary":
+        tot = _fmt_money(facts.get("total_purchases", 0), currency)
+        answer = f"{labels['purchase_header']}: {tot} (POs: {facts.get('received_count', 0)} / {facts.get('ordered_count', 0)})"
+        basis = [{"label": labels["purchase_header"], "value": tot}]
+    elif intent == "demand_forecast":
+        lines = [
+            f"{labels['forecast_header']} ({facts.get('horizon_days', 15)}d): {float(facts.get('predicted_total_units', 0)):.1f} {labels['units']} ({facts.get('confidence', '')})"
+        ]
+        for p in (facts.get("top_forecasts") or [])[:5]:
+            lines.append(f"- {p['name']} ({p['sku']}): {float(p['predicted']):.1f} {labels['units']}")
+        answer = "\n".join(lines)
+        basis = [{"label": labels["forecast_header"], "value": f"{float(facts.get('predicted_total_units', 0)):.1f}"}]
+    elif intent == "reorder_suggestions":
+        items = facts.get("items") or []
+        lines = [f"{labels['reorder_header']} ({len(items)}):"]
+        for i in items[:6]:
+            lines.append(f"- [{i['risk']}] {i['name']} ({i['sku']}): +{i['suggested_qty']}")
+        answer = "\n".join(lines)
+        basis = [{"label": labels["reorder_header"], "value": str(len(items))}]
+    elif intent == "product_lookup":
+        answer = (
+            f"{labels['product_header']} — {facts.get('name', '')} ({facts.get('sku', '')}): "
+            f"{facts.get('stock', 0)} {labels['units']} | 30d: {facts.get('sold_30d_units', 0)} | 15d: {float(facts.get('forecast_15d', 0)):.1f}"
+        )
+        basis = [{"label": labels["units"], "value": str(facts.get("stock", 0))}]
+    elif intent == "recommendations":
+        recs = facts.get("recommendations") or []
+        lines = [f"{labels['rec_header']}:"]
+        for idx, r in enumerate(recs[:5], start=1):
+            lines.append(f"{idx}. {r['title']}")
+        answer = "\n".join(lines)
+        basis = [{"label": labels["rec_header"], "value": str(len(recs))}]
+    else:
+        answer = labels["unsupported"]
+        basis = []
+
+    return {"intent": intent, "answer": answer, "facts": facts, "basis": basis}
+
+
 def _call_external_llm(
     provider_status: dict,
     question: str,
@@ -1392,7 +1535,7 @@ def _call_external_llm(
 ) -> tuple[str | None, str | None]:
     """
     Optional external LLM phrasing strictly grounded on backend-computed `structured_result`.
-    Enforces strict single-language response rules ('en' or 'hi').
+    Enforces strict single-language response rules across all supported languages.
     """
     if not provider_status.get("configured"):
         return None, None
@@ -1403,16 +1546,11 @@ def _call_external_llm(
     base_url = provider_status["base_url"]
     timeout = float(provider_status["timeout_seconds"])
 
+    target_lang_name = LANGUAGE_MAP.get(lang, LANGUAGE_MAP["en"])["llm_name"]
     language_rule = (
-        "LANGUAGE ENFORCEMENT: Respond STRICTLY in Hindi (Devanagari script) ONLY. "
-        "Even if the user asks in English or any other language, reply ONLY in Hindi. "
+        f"LANGUAGE ENFORCEMENT: Respond STRICTLY in {target_lang_name} ONLY. "
+        f"Even if the user asks in another language, reply ONLY in {target_lang_name}. "
         "Do NOT switch languages mid-reply. Business data, product names, SKUs, invoice numbers, and technical terms may keep their original names."
-        if lang == "hi"
-        else (
-            "LANGUAGE ENFORCEMENT: Respond STRICTLY in English ONLY. "
-            "Even if the user asks in Hindi or any other language, reply ONLY in English. "
-            "Do NOT switch languages mid-reply. Business data, product names, SKUs, and technical terms may keep their original names."
-        )
     )
 
     system_prompt = (
@@ -1669,7 +1807,10 @@ def process_assistant_message(
 
     if not has_permission(required_perm, role=role):
         authorized = False
-        if active_lang == "hi":
+        if active_lang in EXTRA_LANG_LABELS:
+            reply_text = f"{EXTRA_LANG_LABELS[active_lang]['access_denied']} ({role} -> {required_perm})"
+            basis = [{"label": "RBAC", "value": required_perm}]
+        elif active_lang == "hi":
             reply_text = (
                 f"अनुमति प्रतिबंधित: आपकी वर्तमान भूमिका ({role}) के पास '{intent.replace('_', ' ')}' डेटा देखने की अनुमति ('{required_perm}') नहीं है।"
             )
@@ -1684,7 +1825,10 @@ def process_assistant_message(
         provider_notice = ""
     else:
         authorized = True
-        structured = _build_facts_and_reply(intent, params, org_id, currency, language=active_lang)
+        core_lang = active_lang if active_lang in ("en", "hi") else "en"
+        structured = _build_facts_and_reply(intent, params, org_id, currency, language=core_lang)
+        if active_lang in EXTRA_LANG_LABELS:
+            structured = _format_extra_language_result(structured, currency, active_lang)
         llm_text, llm_error = _call_external_llm(
             provider_status, clean_prompt, structured, prior_messages, language=active_lang
         )

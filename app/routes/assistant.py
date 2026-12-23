@@ -2,7 +2,6 @@ from flask import Blueprint, jsonify, redirect, request, url_for
 from flask_login import current_user, login_required
 
 from app.assistant_service import (
-    SUGGESTED_QUESTIONS_BY_LANG,
     clear_conversation_messages,
     create_conversation,
     get_ai_provider_status,
@@ -13,6 +12,7 @@ from app.assistant_service import (
     serialize_conversation_messages,
     set_user_assistant_language,
 )
+from app.i18n import LANGUAGE_OPTIONS, SUGGESTED_QUESTIONS_BY_LANG, WIDGET_UI_COPY
 from app.tenancy import get_current_org_id, get_current_org_role, require_permission
 
 assistant_bp = Blueprint("assistant", __name__, url_prefix="/assistant")
@@ -39,7 +39,9 @@ def api_widget_bootstrap():
         {
             "success": True,
             "language": lang,
+            "language_options": LANGUAGE_OPTIONS,
             "suggested_questions": SUGGESTED_QUESTIONS_BY_LANG,
+            "widget_copy": WIDGET_UI_COPY,
             "provider_status": get_ai_provider_status(lang),
             **thread,
         }

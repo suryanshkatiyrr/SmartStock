@@ -17,6 +17,7 @@
   const headerEl = document.getElementById("ssChatHeader");
   const subtitleEl = document.getElementById("ssChatSubtitle");
   const langSelectEl = document.getElementById("ssChatLanguage");
+  const globalLangSelectEl = document.getElementById("ssGlobalLangSelect");
   const clearBtn = document.getElementById("ssChatClearBtn");
   const minBtn = document.getElementById("ssChatMinimizeBtn");
   const maxBtn = document.getElementById("ssChatMaximizeBtn");
@@ -92,7 +93,7 @@
     },
   };
 
-  let activeLang = root.dataset.defaultLang === "hi" ? "hi" : "en";
+  let activeLang = root.dataset.defaultLang || "en";
   let conversationId = null;
   let bootstrapped = false;
   let busy = false;
@@ -100,13 +101,14 @@
   let isMinimized = false;
   let isMaximized = false;
   let cachedMessages = [];
+  let widgetCopyByLang = Object.assign({}, UI_COPY);
   let suggestionsByLang = {
     en: UI_COPY.en.suggestions,
     hi: UI_COPY.hi.suggestions,
   };
 
   function getCopy() {
-    return UI_COPY[activeLang] || UI_COPY.en;
+    return widgetCopyByLang[activeLang] || widgetCopyByLang.en || UI_COPY.en;
   }
 
   function showError(msg) {
@@ -269,6 +271,9 @@
     if (langSelectEl) {
       langSelectEl.value = activeLang;
     }
+    if (globalLangSelectEl) {
+      globalLangSelectEl.value = activeLang;
+    }
     renderSuggestions();
     if (cachedMessages.length === 0) {
       renderEmptyState();
@@ -300,8 +305,11 @@
       }
       bootstrapped = true;
       conversationId = data.conversation ? data.conversation.id : null;
-      if (data.language === "hi" || data.language === "en") {
+      if (data.language) {
         activeLang = data.language;
+      }
+      if (data.widget_copy) {
+        widgetCopyByLang = Object.assign({}, UI_COPY, data.widget_copy);
       }
       if (data.suggested_questions) {
         suggestionsByLang = data.suggested_questions;
@@ -399,8 +407,8 @@
     }
   }
 
-  async function changeLanguage(nextLang) {
-    const clean = nextLang === "hi" ? "hi" : "en";
+  async function changeLanguage(nextLang, reloadPage) {
+    const clean = (nextLang || "en").trim().toLowerCase() || "en";
     activeLang = clean;
     applyLocalization();
     showError("");
@@ -418,6 +426,9 @@
       const data = await resp.json();
       if (resp.ok && data.success) {
         updateStatusBanner(data.provider_status, "");
+        if (reloadPage) {
+          window.location.reload();
+        }
       }
     } catch (_err) {
       // Keep UI responsive; next chat request will also send language
@@ -540,7 +551,12 @@
   }
   if (langSelectEl) {
     langSelectEl.addEventListener("change", function (e) {
-      changeLanguage(e.target.value);
+      changeLanguage(e.target.value, false);
+    });
+  }
+  if (globalLangSelectEl) {
+    globalLangSelectEl.addEventListener("change", function (e) {
+      changeLanguage(e.target.value, true);
     });
   }
   if (formEl) {
