@@ -49,6 +49,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "reports.export",
         "ai.view",
         "ai.review",
+        "assistant.use",
     },
     "cashier": {
         "dashboard.view",
@@ -58,6 +59,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "invoices.return",
         "customers.view",
         "customers.write",
+        "assistant.use",
     },
     "accountant": {
         "dashboard.view",
@@ -73,6 +75,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "reports.view",
         "reports.export",
         "ai.view",
+        "assistant.use",
     },
     "staff": {
         "dashboard.view",
@@ -83,6 +86,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "suppliers.view",
         "ai.view",
         "ai.review",
+        "assistant.use",
     },
 }
 

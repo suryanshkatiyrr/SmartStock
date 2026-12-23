@@ -60,6 +60,13 @@ class Config:
     APP_NAME = os.environ.get("APP_NAME", "SmartStock")
     CURRENCY_SYMBOL = os.environ.get("CURRENCY_SYMBOL", "$")
 
+    # Phase 5 AI Business Assistant provider configuration (env-var backed only)
+    AI_PROVIDER = os.environ.get("AI_PROVIDER", "none").strip().lower()
+    AI_API_KEY = os.environ.get("AI_API_KEY", "").strip()
+    AI_MODEL = os.environ.get("AI_MODEL", "").strip()
+    AI_BASE_URL = os.environ.get("AI_BASE_URL", "").strip()
+    AI_TIMEOUT_SECONDS = float(os.environ.get("AI_TIMEOUT_SECONDS", "12") or "12")
+
 
 class DevelopmentConfig(Config):
     """Development configuration."""
@@ -76,6 +83,9 @@ class TestingConfig(Config):
     SQLALCHEMY_ENGINE_OPTIONS = {"connect_args": {"check_same_thread": False}}
     WTF_CSRF_ENABLED = False
     RATELIMIT_ENABLED = False
+    AI_PROVIDER = "none"
+    AI_API_KEY = ""
+    AI_TIMEOUT_SECONDS = 2.0
 
 
 class ProductionConfig(Config):

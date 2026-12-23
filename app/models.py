@@ -1031,3 +1031,68 @@ class ReorderRecommendation(db.Model):
 
     def __repr__(self) -> str:
         return f"<ReorderRecommendation prod={self.product_id} qty={self.suggested_qty} status={self.status}>"
+
+
+class AssistantConversation(db.Model):
+    """Per-user, organization-scoped AI Business Assistant conversation thread."""
+
+    __tablename__ = "assistant_conversations"
+    __table_args__ = (
+        db.Index(
+            "ix_assistant_conv_org_user_updated",
+            "organization_id",
+            "user_id",
+            "updated_at",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title = db.Column(db.String(160), nullable=False, default="New Business Chat")
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utc_now, onupdate=utc_now)
+
+    messages = db.relationship(
+        "AssistantMessage",
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="AssistantMessage.created_at.asc(), AssistantMessage.id.asc()",
+        passive_deletes=True,
+    )
+
+    def __repr__(self) -> str:
+        return f"<AssistantConversation id={self.id} org={self.organization_id} user={self.user_id}>"
+
+
+class AssistantMessage(db.Model):
+    """Single message turn inside an AssistantConversation."""
+
+    __tablename__ = "assistant_messages"
+    __table_args__ = (
+        db.Index("ix_assistant_msg_conv_created", "conversation_id", "created_at"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    conversation_id = db.Column(
+        db.Integer, db.ForeignKey("assistant_conversations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    role = db.Column(db.String(24), nullable=False, default="user")
+    content = db.Column(db.Text, nullable=False)
+    intent = db.Column(db.String(64), nullable=True, default="")
+    provider_used = db.Column(db.String(64), nullable=True, default="built-in")
+    data_basis_json = db.Column(db.Text, nullable=True, default="")
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now, index=True)
+
+    conversation = db.relationship("AssistantConversation", back_populates="messages")
+
+    def __repr__(self) -> str:
+        return f"<AssistantMessage id={self.id} conv={self.conversation_id} role={self.role}>"
+

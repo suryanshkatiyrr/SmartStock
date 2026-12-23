@@ -132,6 +132,13 @@
           <span>AI Intelligence</span>
         </a>
         {% endif %}
+        {% if can('assistant.use') %}
+        <a href="{{ url_for('assistant.index') }}"
+           class="sidebar-link {% if request.blueprint == 'assistant' %}active{% endif %}">
+          <i class="bi bi-chat-dots-fill"></i>
+          <span>AI Assistant</span>
+        </a>
+        {% endif %}
         <a href="{{ url_for('settings.index') }}"
            class="sidebar-link {% if request.blueprint == 'settings' %}active{% endif %}">
           <i class="bi bi-gear-fill"></i>

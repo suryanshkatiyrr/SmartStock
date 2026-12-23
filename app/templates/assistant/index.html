@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}AI Business Assistant{% endblock %}
+{% block page_title %}AI Business Assistant{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">AI Business Assistant</h2>
+    <p class="page-header-subtitle">Ask natural-language questions answered strictly from your organization's live SmartStock records.</p>
+  </div>
+  <div class="page-header-actions">
+    <button type="button" class="btn btn-soft d-lg-none" id="assistantThreadsToggleBtn">
+      <i class="bi bi-chat-left-text me-1"></i>Chats
+    </button>
+    <button type="button" class="btn btn-soft" id="newConversationBtn">
+      <i class="bi bi-plus-circle me-1"></i>New Chat
+    </button>
+    <button type="button" class="btn btn-outline-danger btn-sm" id="clearConversationBtn">
+      <i class="bi bi-trash3 me-1"></i>Clear Chat
+    </button>
+  </div>
+</div>
+
+<!-- Provider Status Banner -->
+<div id="providerStatusBanner"
+     class="alert {% if provider_status.configured %}alert-info{% else %}alert-warning{% endif %} d-flex align-items-start gap-2 mb-3 py-2 small"
+     role="status">
+  <i class="bi {% if provider_status.configured %}bi-stars{% else %}bi-sliders2{% endif %} fs-5 mt-1"></i>
+  <div class="flex-grow-1">
+    <strong id="providerStatusHeading">
+      {% if provider_status.configured %}
+        External AI Provider Active ({{ provider_status.provider|upper }}):
+      {% else %}
+        Built-In Verified Analytics Mode:
+      {% endif %}
+    </strong>
+    <span id="providerStatusText">{{ provider_status.message }}</span>
+  </div>
+</div>
+
+<div class="assistant-shell saas-card" id="assistantApp"
+     data-active-conversation-id="{{ active_conversation.id }}"
+     data-chat-url="{{ url_for('assistant.api_chat') }}"
+     data-conversations-url="{{ url_for('assistant.api_list_conversations') }}">
+  <div class="assistant-grid">
+    <!-- Conversation History Panel -->
+    <aside class="assistant-sidebar" id="assistantSidebar">
+      <div class="assistant-sidebar-header">
+        <span class="fw-semibold small text-uppercase text-muted">Conversations</span>
+        <button type="button" class="btn-close d-lg-none" id="assistantSidebarClose" aria-label="Close history"></button>
+      </div>
+      <div class="assistant-thread-list" id="conversationList">
+        {% for c in conversations %}
+          <button type="button"
+                  class="assistant-thread-item {% if c.id == active_conversation.id %}active{% endif %}"
+                  data-conversation-id="{{ c.id }}">
+            <span class="assistant-thread-title text-truncate">{{ c.title }}</span>
+            <span class="assistant-thread-meta">{{ c.message_count }} msg{% if c.message_count != 1 %}s{% endif %}</span>
+          </button>
+        {% endfor %}
+      </div>
+    </aside>
+
+    <!-- Chat Main Area -->
+    <section class="assistant-main">
+      <div class="assistant-chat-header">
+        <div class="d-flex align-items-center gap-2 min-w-0">
+          <span class="assistant-avatar"><i class="bi bi-robot"></i></span>
+          <div class="min-w-0">
+            <div class="fw-bold text-dark text-truncate" id="activeConversationTitle">{{ active_conversation.title }}</div>
+            <div class="text-muted small">Organization-scoped · Parameterized analytics · No direct SQL</div>
+          </div>
+        </div>
+        <span class="badge bg-light text-secondary border" id="conversationMsgCount">
+          {{ active_conversation.total_messages }} message{% if active_conversation.total_messages != 1 %}s{% endif %}
+        </span>
+      </div>
+
+      <!-- Suggested Prompts -->
+      <div class="assistant-suggestions" id="suggestedPromptsBar">
+        <span class="small fw-semibold text-muted me-1">Try asking:</span>
+        {% for q in suggested_questions %}
+          <button type="button" class="assistant-suggestion-chip" data-prompt="{{ q }}">{{ q }}</button>
+        {% endfor %}
+      </div>
+
+      <!-- Error Alert -->
+      <div class="alert alert-danger mx-3 mt-2 mb-0 py-2 small d-none" id="assistantErrorBox" role="alert"></div>
+
+      <!-- Messages Viewport -->
+      <div class="assistant-messages" id="assistantMessages">
+        {% if not messages %}
+          <div class="assistant-empty-state" id="assistantEmptyState">
+            <div class="assistant-empty-icon"><i class="bi bi-chat-square-quote"></i></div>
+            <h5 class="fw-bold text-dark mb-1">Ask SmartStock About Your Business</h5>
+            <p class="text-muted small mb-0">
+              Inspect monthly sales, compare this month vs. last month, check low stock or reorder suggestions,
+              or review gross profit, expenses, customer Udhaar, and supplier payables.
+            </p>
+          </div>
+        {% else %}
+          {% for msg in messages %}
+            <div class="assistant-msg assistant-msg-{{ msg.role }}">
+              <div class="assistant-bubble">
+                <div class="assistant-bubble-text">{{ msg.content }}</div>
+                {% if msg.role == 'assistant' and msg.basis %}
+                  <div class="assistant-basis-row">
+                    {% for item in msg.basis %}
+                      <span class="assistant-basis-chip"><strong>{{ item.label }}:</strong> {{ item.value }}</span>
+                    {% endfor %}
+                  </div>
+                {% endif %}
+                <div class="assistant-bubble-meta">
+                  <span>{{ 'You' if msg.role == 'user' else 'SmartStock Assistant' }}</span>
+                  <span>&middot;</span>
+                  <span>{{ msg.created_at }}</span>
+                  {% if msg.role == 'assistant' and msg.provider_used %}
+                    <span>&middot;</span>
+                    <span>{{ msg.provider_used }}</span>
+                  {% endif %}
+                </div>
+              </div>
+            </div>
+          {% endfor %}
+        {% endif %}
+      </div>
+
+      <!-- Loading Indicator -->
+      <div class="assistant-loading d-none" id="assistantLoading">
+        <div class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></div>
+        <span>Analyzing your authorized business records...</span>
+      </div>
+
+      <!-- Input Composer -->
+      <form class="assistant-composer" id="assistantForm" autocomplete="off">
+        <input type="text"
+               class="form-control"
+               id="assistantInput"
+               name="message"
+               maxlength="1000"
+               placeholder="Ask about sales, stock alerts, profit, customer balances, or reorders..."
+               aria-label="Business question">
+        <button type="submit" class="btn btn-primary px-4" id="assistantSendBtn">
+          <i class="bi bi-send-fill me-1"></i>Send
+        </button>
+      </form>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/assistant.js') }}"></script>
+{% endblock %}
