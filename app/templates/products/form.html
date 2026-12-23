@@ -84,6 +84,18 @@
               {% for err in form.min_stock_level.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
             </div>
 
+            <div class="col-md-3">
+              {{ form.lead_time_days.label(class="form-label") }}
+              {{ form.lead_time_days(class="form-control" ~ (" is-invalid" if form.lead_time_days.errors else ""), min="0", placeholder="Supplier default") }}
+              {% for err in form.lead_time_days.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+
+            <div class="col-md-3">
+              {{ form.safety_stock_days.label(class="form-label") }}
+              {{ form.safety_stock_days(class="form-control" ~ (" is-invalid" if form.safety_stock_days.errors else ""), min="0") }}
+              {% for err in form.safety_stock_days.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+
             <div class="col-md-6">
               {{ form.image.label(class="form-label") }}
               {{ form.image(class="form-control" ~ (" is-invalid" if form.image.errors else ""), accept="image/png,image/jpeg,image/webp") }}

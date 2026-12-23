@@ -265,6 +265,8 @@ def _schema_needs_phase1_upgrade() -> bool:
         "suppliers",
         "expenses",
         "product_batches",
+        "forecast_snapshots",
+        "reorder_recommendations",
     )
     if any(not inspector.has_table(tbl) for tbl in required_tables):
         return True

@@ -125,6 +125,13 @@
           <span>Reports</span>
         </a>
         {% endif %}
+        {% if can('ai.view') %}
+        <a href="{{ url_for('ai.index') }}"
+           class="sidebar-link {% if request.blueprint == 'ai' %}active{% endif %}">
+          <i class="bi bi-cpu-fill"></i>
+          <span>AI Intelligence</span>
+        </a>
+        {% endif %}
         <a href="{{ url_for('settings.index') }}"
            class="sidebar-link {% if request.blueprint == 'settings' %}active{% endif %}">
           <i class="bi bi-gear-fill"></i>

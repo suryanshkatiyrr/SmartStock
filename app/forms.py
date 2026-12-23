@@ -167,6 +167,15 @@ class ProductForm(FlaskForm):
         ],
         default=5,
     )
+    lead_time_days = IntegerField(
+        "Lead Time Override (Days)",
+        validators=[Optional(), NumberRange(min=0, max=365, message="Lead time must be 0-365 days.")],
+    )
+    safety_stock_days = IntegerField(
+        "Safety Stock Buffer (Days)",
+        validators=[Optional(), NumberRange(min=0, max=90, message="Safety buffer must be 0-90 days.")],
+        default=3,
+    )
     track_batches = BooleanField("Track Batches & Expiry Dates", default=False)
     image = FileField(
         "Product Image (PNG / JPG / WEBP)",
@@ -254,6 +263,11 @@ class SupplierForm(FlaskForm):
         validators=[Optional(), Email(message="Enter a valid email address."), Length(max=120)],
     )
     tax_id = StringField("GST / Tax ID", filters=[_strip], validators=[Optional(), Length(max=64)])
+    lead_time_days = IntegerField(
+        "Default Lead Time (Days)",
+        validators=[Optional(), NumberRange(min=0, max=365, message="Lead time must be 0-365 days.")],
+        default=3,
+    )
     address = TextAreaField("Address", filters=[_strip], validators=[Optional(), Length(max=500)])
     opening_balance = DecimalField(
         "Opening Payable Balance",

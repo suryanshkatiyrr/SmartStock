@@ -222,6 +222,8 @@ class Product(db.Model):
     selling_price = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     quantity = db.Column(db.Integer, nullable=False, default=0)
     min_stock_level = db.Column(db.Integer, nullable=False, default=5)
+    lead_time_days = db.Column(db.Integer, nullable=True)
+    safety_stock_days = db.Column(db.Integer, nullable=False, default=3, server_default="3")
     description = db.Column(db.Text, nullable=True, default="")
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
@@ -773,6 +775,7 @@ class Supplier(db.Model):
     email = db.Column(db.String(120), nullable=True, default="")
     address = db.Column(db.Text, nullable=True, default="")
     tax_id = db.Column(db.String(64), nullable=True, default="")
+    lead_time_days = db.Column(db.Integer, nullable=False, default=3, server_default="3")
     opening_balance = db.Column(
         db.Numeric(12, 2), nullable=False, default=Decimal("0.00"), server_default="0.00"
     )
@@ -954,3 +957,77 @@ class Expense(db.Model):
 
     def __repr__(self) -> str:
         return f"<Expense {self.title} {self.amount}>"
+
+
+class ForecastSnapshot(db.Model):
+    """Historical backtest & forecast accuracy evaluation record scoped to an organization."""
+
+    __tablename__ = "forecast_snapshots"
+    __table_args__ = (
+        db.Index("ix_forecast_org_created", "organization_id", "created_at"),
+        db.Index("ix_forecast_org_product", "organization_id", "product_id"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    product_id = db.Column(db.Integer, db.ForeignKey("products.id", ondelete="CASCADE"), nullable=True, index=True)
+    horizon_days = db.Column(db.Integer, nullable=False, default=15)
+    window_start = db.Column(db.Date, nullable=False)
+    window_end = db.Column(db.Date, nullable=False)
+    actual_units = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    predicted_units = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    mae = db.Column(db.Numeric(12, 4), nullable=True)
+    wmape = db.Column(db.Numeric(8, 2), nullable=True)
+    confidence_level = db.Column(db.String(32), nullable=False, default="Insufficient Data")
+    method_used = db.Column(db.String(64), nullable=False, default="moving_average")
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now, index=True)
+
+    product = db.relationship("Product")
+
+    def __repr__(self) -> str:
+        return f"<ForecastSnapshot org={self.organization_id} prod={self.product_id} h={self.horizon_days}>"
+
+
+class ReorderRecommendation(db.Model):
+    """Human-reviewable smart replenishment recommendation (never auto-orders)."""
+
+    __tablename__ = "reorder_recommendations"
+    __table_args__ = (
+        db.Index("ix_reorder_org_status", "organization_id", "status"),
+        db.Index("ix_reorder_org_product", "organization_id", "product_id"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    product_id = db.Column(db.Integer, db.ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True)
+    supplier_id = db.Column(db.Integer, db.ForeignKey("suppliers.id", ondelete="SET NULL"), nullable=True, index=True)
+    status = db.Column(db.String(24), nullable=False, default="PENDING", index=True)
+    current_stock = db.Column(db.Integer, nullable=False, default=0)
+    incoming_stock = db.Column(db.Integer, nullable=False, default=0)
+    avg_daily_demand = db.Column(db.Numeric(10, 3), nullable=False, default=Decimal("0.000"))
+    days_remaining = db.Column(db.Numeric(10, 1), nullable=True)
+    lead_time_days = db.Column(db.Integer, nullable=False, default=3)
+    safety_stock = db.Column(db.Integer, nullable=False, default=0)
+    suggested_qty = db.Column(db.Integer, nullable=False, default=0)
+    recommended_date = db.Column(db.Date, nullable=True)
+    risk_level = db.Column(db.String(24), nullable=False, default="MEDIUM", index=True)
+    reason = db.Column(db.Text, nullable=False, default="")
+    linked_purchase_id = db.Column(
+        db.Integer, db.ForeignKey("purchases.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now, index=True)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utc_now, onupdate=utc_now)
+
+    product = db.relationship("Product")
+    supplier = db.relationship("Supplier")
+    linked_purchase = db.relationship("Purchase")
+    reviewed_by = db.relationship("User")
+
+    def __repr__(self) -> str:
+        return f"<ReorderRecommendation prod={self.product_id} qty={self.suggested_qty} status={self.status}>"

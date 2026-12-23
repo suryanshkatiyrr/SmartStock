@@ -1,0 +1,387 @@
+{% extends "base.html" %}
+{% block title %}AI Intelligence &amp; Forecasting{% endblock %}
+{% block page_title %}AI Intelligence{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">AI Intelligence &amp; Predictive Inventory</h2>
+    <p class="page-header-subtitle">Time-series demand forecasting, stockout risk analysis, and human-approved smart replenishment.</p>
+  </div>
+  <div class="page-header-actions">
+    <div class="filter-pill-group">
+      {% for h in [7, 15, 30] %}
+        <a href="{{ url_for('ai.index', horizon=h, product_id=selected_product_id, category_id=selected_category_id, risk=risk_filter) }}"
+           class="filter-pill {% if horizon == h %}active{% endif %}">{{ h }}d Horizon</a>
+      {% endfor %}
+    </div>
+    {% if can('ai.review') %}
+    <form method="POST" action="{{ url_for('ai.refresh_recommendations') }}" class="d-inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="horizon" value="{{ horizon }}">
+      <button type="submit" class="btn btn-primary">
+        <i class="bi bi-arrow-clockwise me-1"></i>Refresh AI Models
+      </button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Filter Bar -->
+<div class="saas-card mb-4">
+  <div class="saas-card-body">
+    <form method="GET" action="{{ url_for('ai.index') }}" class="row g-2 align-items-end">
+      <input type="hidden" name="horizon" value="{{ horizon }}">
+      <div class="col-md-4">
+        <label class="form-label small" for="aiProductSelect">Forecast Target Product</label>
+        <select name="product_id" id="aiProductSelect" class="form-select form-select-sm">
+          <option value="">All Active Products (Aggregate)</option>
+          {% for p in products %}
+            <option value="{{ p.id }}" {% if selected_product_id == p.id %}selected{% endif %}>{{ p.sku }} - {{ p.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small" for="aiCategorySelect">Category Filter</label>
+        <select name="category_id" id="aiCategorySelect" class="form-select form-select-sm">
+          <option value="">All Categories</option>
+          {% for c in categories %}
+            <option value="{{ c.id }}" {% if selected_category_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small" for="aiRiskSelect">Reorder Risk Filter</label>
+        <select name="risk" id="aiRiskSelect" class="form-select form-select-sm">
+          <option value="">All Risk Levels</option>
+          <option value="CRITICAL" {% if risk_filter == 'CRITICAL' %}selected{% endif %}>Critical Only</option>
+          <option value="HIGH" {% if risk_filter == 'HIGH' %}selected{% endif %}>High Risk</option>
+          <option value="MEDIUM" {% if risk_filter == 'MEDIUM' %}selected{% endif %}>Medium Risk</option>
+        </select>
+      </div>
+      <div class="col-md-2 d-flex gap-1">
+        <button type="submit" class="btn btn-primary btn-sm flex-grow-1">Analyze</button>
+        {% if selected_product_id or selected_category_id or risk_filter %}
+          <a href="{{ url_for('ai.index', horizon=horizon) }}" class="btn btn-soft btn-sm">Reset</a>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Reliability Notice -->
+{% set fc_meta = bundle.selected_series.forecast_meta %}
+{% if not fc_meta.is_reliable %}
+  <div class="alert alert-warning d-flex align-items-center gap-2 mb-4 py-2 small" role="alert">
+    <i class="bi bi-info-circle-fill fs-5"></i>
+    <div>
+      <strong>Low Data Reliability Notice:</strong> {{ fc_meta.reliability_note }}
+      Forecasts are statistical estimates based on recorded transactions, not guaranteed demand.
+    </div>
+  </div>
+{% endif %}
+
+<!-- KPI Summary Row -->
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Predicted Demand ({{ horizon }}d)</div>
+        <div class="kpi-value text-primary tabular-nums">{{ "{:,.1f}".format(bundle.predicted_total_units) }} units</div>
+        <div class="kpi-sub">{{ fc_meta.method_label }}</div>
+      </div>
+      <div class="kpi-icon kpi-icon-blue"><i class="bi bi-graph-up-arrow"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Stockout Risk SKUs</div>
+        <div class="kpi-value {% if bundle.health.at_risk_count > 0 %}text-danger{% else %}text-success{% endif %} tabular-nums">
+          {{ bundle.health.at_risk_count }}
+        </div>
+        <div class="kpi-sub">{{ pending_recs|length }} pending reorder suggestion(s)</div>
+      </div>
+      <div class="kpi-icon kpi-icon-rose"><i class="bi bi-exclamation-diamond"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Inventory Health Score</div>
+        <div class="kpi-value {% if bundle.health.score >= 75 %}text-success{% elif bundle.health.score >= 50 %}text-warning{% else %}text-danger{% endif %} tabular-nums">
+          {{ bundle.health.score }}/100
+        </div>
+        <div class="kpi-sub">{{ bundle.health.fast_count }} fast &middot; {{ bundle.health.dead_stock_count }} dead stock</div>
+      </div>
+      <div class="kpi-icon kpi-icon-emerald"><i class="bi bi-heart-pulse"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Backtest Forecast Accuracy</div>
+        {% if bundle.org_backtest.evaluated %}
+          <div class="kpi-value tabular-nums">{{ "{:.1f}".format(bundle.org_backtest.accuracy_pct) }}%</div>
+          <div class="kpi-sub">Confidence: <strong>{{ bundle.org_backtest.confidence }}</strong> (MAE {{ bundle.org_backtest.mae }})</div>
+        {% else %}
+          <div class="kpi-value fs-5 text-muted">{{ bundle.org_backtest.confidence }}</div>
+          <div class="kpi-sub">Requires 14d+ &amp; 4+ active days</div>
+        {% endif %}
+      </div>
+      <div class="kpi-icon kpi-icon-indigo"><i class="bi bi-bullseye"></i></div>
+    </div>
+  </div>
+</div>
+
+<!-- Historical vs Predicted Chart + Demand Trend -->
+<div class="row g-4 mb-4">
+  <div class="col-lg-8">
+    <div class="saas-card h-100">
+      <div class="saas-card-header flex-wrap gap-2">
+        <div>
+          <h6 class="fw-bold mb-0">Historical Sales vs Predicted Demand</h6>
+          <small class="text-muted" id="aiChartSubtitle">{{ bundle.selected_series.title }} &middot; Confidence: {{ fc_meta.confidence }}</small>
+        </div>
+        <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-2" id="aiTrendBadge">
+          Trend: {{ fc_meta.trend_direction }} ({% if fc_meta.trend_pct >= 0 %}+{% endif %}{{ fc_meta.trend_pct }}%)
+          {% if fc_meta.seasonal_detected %} &middot; Peak: {{ fc_meta.peak_weekday }}{% endif %}
+        </span>
+      </div>
+      <div class="saas-card-body">
+        <div style="height: 300px;">
+          <canvas id="aiForecastChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="saas-card h-100">
+      <div class="saas-card-header">
+        <div>
+          <h6 class="fw-bold mb-0">Inventory Velocity Mix</h6>
+          <small class="text-muted">Active catalog classification</small>
+        </div>
+      </div>
+      <div class="saas-card-body">
+        <div style="height: 220px;">
+          <canvas id="aiHealthChart"></canvas>
+        </div>
+        <div class="small text-muted mt-3">
+          <div><i class="bi bi-shield-check text-primary me-1"></i>{{ bundle.org_backtest.note }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Smart Reordering Queue (Human-in-the-Loop) -->
+<div class="saas-card mb-4">
+  <div class="saas-card-header flex-wrap gap-2">
+    <div>
+      <h6 class="fw-bold mb-0"><i class="bi bi-cart-plus me-1 text-primary"></i>Recommended Reorders (Approval Required)</h6>
+      <small class="text-muted">AI suggestions never auto-place orders or payments; click Create Draft PO to review before ordering</small>
+    </div>
+    <span class="badge bg-light text-dark border">{{ pending_recs|length }} pending review</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-saas align-middle">
+      <thead>
+        <tr>
+          <th>Product</th>
+          <th>Risk</th>
+          <th class="text-end">On Hand (+PO)</th>
+          <th class="text-end">Avg/Day</th>
+          <th class="text-end">Days Left</th>
+          <th>Lead / Safety</th>
+          <th class="text-end">Suggested Qty</th>
+          <th>Order By</th>
+          <th>Why Recommended</th>
+          <th class="text-end">Review Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rec in pending_recs %}
+          <tr>
+            <td>
+              <div class="fw-semibold">{{ rec.product.name }}</div>
+              <span class="sku-badge" style="font-size: 0.7rem;">{{ rec.product.sku }}</span>
+            </td>
+            <td>
+              <span class="badge {% if rec.risk_level == 'CRITICAL' %}bg-danger text-white{% elif rec.risk_level == 'HIGH' %}bg-warning-subtle text-warning-emphasis{% else %}bg-info-subtle text-info-emphasis{% endif %}">
+                {{ rec.risk_level }}
+              </span>
+            </td>
+            <td class="text-end tabular-nums">
+              <strong>{{ rec.current_stock }}</strong>
+              {% if rec.incoming_stock > 0 %}<span class="text-success small">(+{{ rec.incoming_stock }})</span>{% endif %}
+            </td>
+            <td class="text-end tabular-nums">{{ "{:.2f}".format(rec.avg_daily_demand) }}</td>
+            <td class="text-end tabular-nums">
+              {% if rec.days_remaining is not none %}{{ "{:.1f}".format(rec.days_remaining) }}d{% else %}&mdash;{% endif %}
+            </td>
+            <td class="small text-muted tabular-nums">{{ rec.lead_time_days }}d / {{ rec.safety_stock }}</td>
+            <td class="text-end fw-bold text-primary tabular-nums">{{ rec.suggested_qty }} {{ rec.product.unit }}</td>
+            <td class="small tabular-nums">{{ rec.recommended_date.strftime('%Y-%m-%d') if rec.recommended_date else 'Now' }}</td>
+            <td class="small text-muted" style="max-width: 240px;">{{ rec.reason }}</td>
+            <td class="text-end">
+              {% if can('ai.review') %}
+              <div class="d-inline-flex gap-1">
+                <form method="POST" action="{{ url_for('ai.create_draft_po', rec_id=rec.id) }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-sm btn-primary text-nowrap">Create Draft PO</button>
+                </form>
+                <form method="POST" action="{{ url_for('ai.dismiss_recommendation', rec_id=rec.id) }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-sm btn-soft">Dismiss</button>
+                </form>
+              </div>
+              {% else %}
+                <span class="text-muted small">View only</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="10" class="empty-state py-4 text-muted">
+              <i class="bi bi-check-circle text-success me-1"></i>No pending reorder alerts right now.
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Product-Wise Forecasts & Explainable Insights -->
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <div class="saas-card h-100">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0"><i class="bi bi-lightning-charge text-success me-1"></i>Fast-Moving &amp; Rising Demand</h6>
+      </div>
+      <div class="list-group list-group-flush">
+        {% for item in (bundle.insights.fast_moving + bundle.insights.increasing_demand)[:6] %}
+          <div class="list-group-item py-2 px-3">
+            <div class="d-flex justify-content-between align-items-center">
+              <span class="fw-semibold small">{{ item.name }} <span class="sku-badge" style="font-size: 0.68rem;">{{ item.sku }}</span></span>
+              <span class="badge bg-success-subtle text-success tabular-nums">{{ horizon }}d Forecast: {{ item.forecast_selected }} {{ item.unit }}</span>
+            </div>
+            <div class="text-muted small mt-1">{{ item.why }}</div>
+          </div>
+        {% else %}
+          <div class="p-4 text-center text-muted small">Record more sales to highlight fast-moving or surging SKUs.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="saas-card h-100">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0"><i class="bi bi-hourglass-split text-warning me-1"></i>Slow-Moving, Dead Stock &amp; Excess</h6>
+      </div>
+      <div class="list-group list-group-flush">
+        {% for item in (bundle.insights.dead_stock + bundle.insights.slow_moving + bundle.insights.excess_inventory)[:6] %}
+          <div class="list-group-item py-2 px-3">
+            <div class="d-flex justify-content-between align-items-center">
+              <span class="fw-semibold small">{{ item.name }} <span class="sku-badge" style="font-size: 0.68rem;">{{ item.sku }}</span></span>
+              <span class="badge bg-warning-subtle text-warning-emphasis tabular-nums">{{ item.current_stock }} {{ item.unit }} on hand</span>
+            </div>
+            <div class="text-muted small mt-1">{{ item.why }}</div>
+          </div>
+        {% else %}
+          <div class="p-4 text-center text-muted small">No slow-moving, dead-stock, or excess inventory flags detected.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Product Forecast Breakdown + Accuracy Snapshots -->
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0">Product-Wise Forecast Matrix (7d / 15d / 30d)</h6>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-saas">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th class="text-end">Stock</th>
+              <th class="text-end">30d Sold</th>
+              <th class="text-end">7d Pred</th>
+              <th class="text-end">15d Pred</th>
+              <th class="text-end">30d Pred</th>
+              <th>Trend</th>
+              <th>Reliability</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for pf in bundle.product_forecasts[:25] %}
+              <tr>
+                <td>
+                  <a href="{{ url_for('ai.index', horizon=horizon, product_id=pf.product_id) }}" class="fw-semibold text-decoration-none">{{ pf.name }}</a>
+                  <div class="text-muted small">{{ pf.sku }}</div>
+                </td>
+                <td class="text-end tabular-nums">{{ pf.current_stock }} {{ pf.unit }}</td>
+                <td class="text-end tabular-nums">{{ "{:.0f}".format(pf.sold_30d) }}</td>
+                <td class="text-end tabular-nums">{{ pf.forecast_7d }}</td>
+                <td class="text-end tabular-nums">{{ pf.forecast_15d }}</td>
+                <td class="text-end fw-semibold text-primary tabular-nums">{{ pf.forecast_30d }}</td>
+                <td><span class="badge bg-light text-dark border">{{ pf.trend_direction }}</span></td>
+                <td><span class="badge {% if pf.confidence == 'High' %}bg-success-subtle text-success{% elif pf.confidence == 'Medium' %}bg-primary-subtle text-primary{% else %}bg-secondary-subtle text-secondary{% endif %}">{{ pf.confidence }}</span></td>
+              </tr>
+            {% else %}
+              <tr><td colspan="8" class="empty-state py-4 text-muted">No active products in catalog yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0">Forecast Accuracy Log</h6>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-saas">
+          <thead>
+            <tr>
+              <th>Evaluated</th>
+              <th>Method</th>
+              <th class="text-end">WMAPE</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for snap in recent_snapshots %}
+              <tr>
+                <td class="small text-muted tabular-nums">{{ snap.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                <td class="small">{{ snap.method_used }} ({{ snap.confidence_level }})</td>
+                <td class="text-end tabular-nums">{% if snap.wmape is not none %}{{ "{:.1f}".format(snap.wmape) }}%{% else %}N/A{% endif %}</td>
+              </tr>
+            {% else %}
+              <tr><td colspan="3" class="empty-state py-4 text-muted">No evaluation snapshots yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.AI_DASHBOARD_DATA = {
+    series: {{ bundle.selected_series | tojson }},
+    health: {{ bundle.health | tojson }}
+  };
+</script>
+<script src="{{ url_for('static', filename='js/ai.js') }}"></script>
+{% endblock %}

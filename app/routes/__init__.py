@@ -1,3 +1,4 @@
+from app.routes.ai import ai_bp
 from app.routes.auth import auth_bp
 from app.routes.categories import categories_bp
 from app.routes.customers import customers_bp
@@ -26,6 +27,7 @@ ALL_BLUEPRINTS = [
     invoices_bp,
     expenses_bp,
     reports_bp,
+    ai_bp,
     settings_bp,
     pwa_bp,
 ]

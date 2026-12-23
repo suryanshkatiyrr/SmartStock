@@ -155,6 +155,8 @@ def create():
                 selling_price=form.selling_price.data,
                 quantity=form.quantity.data,
                 min_stock_level=form.min_stock_level.data,
+                lead_time_days=form.lead_time_days.data,
+                safety_stock_days=form.safety_stock_days.data if form.safety_stock_days.data is not None else 3,
                 description=(form.description.data or "").strip(),
                 is_active=form.is_active.data,
             )
@@ -256,6 +258,10 @@ def edit(product_id: int):
             product.selling_price = form.selling_price.data
             product.quantity = new_qty
             product.min_stock_level = form.min_stock_level.data
+            product.lead_time_days = form.lead_time_days.data
+            product.safety_stock_days = (
+                form.safety_stock_days.data if form.safety_stock_days.data is not None else 3
+            )
             product.description = (form.description.data or "").strip()
             product.is_active = form.is_active.data
 

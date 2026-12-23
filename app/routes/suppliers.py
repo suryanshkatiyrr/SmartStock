@@ -83,6 +83,7 @@ def create():
             phone=form.phone.data.strip(),
             email=(form.email.data or "").strip().lower(),
             tax_id=(form.tax_id.data or "").strip(),
+            lead_time_days=form.lead_time_days.data if form.lead_time_days.data is not None else 3,
             address=(form.address.data or "").strip(),
             opening_balance=form.opening_balance.data if form.opening_balance.data is not None else Decimal("0.00"),
             notes=(form.notes.data or "").strip(),
@@ -134,6 +135,7 @@ def edit(supplier_id: int):
         supplier.phone = form.phone.data.strip()
         supplier.email = (form.email.data or "").strip().lower()
         supplier.tax_id = (form.tax_id.data or "").strip()
+        supplier.lead_time_days = form.lead_time_days.data if form.lead_time_days.data is not None else 3
         supplier.address = (form.address.data or "").strip()
         supplier.opening_balance = (
             form.opening_balance.data if form.opening_balance.data is not None else Decimal("0.00")

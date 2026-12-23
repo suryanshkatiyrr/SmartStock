@@ -36,11 +36,15 @@
           {{ form.email(class="form-control" ~ (" is-invalid" if form.email.errors else "")) }}
           {% for err in form.email.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
         </div>
-        <div class="col-md-6">
+        <div class="col-md-4">
           {{ form.tax_id.label(class="form-label") }}
           {{ form.tax_id(class="form-control") }}
         </div>
-        <div class="col-md-6">
+        <div class="col-md-4">
+          {{ form.lead_time_days.label(class="form-label") }}
+          {{ form.lead_time_days(class="form-control tabular-nums", min="0") }}
+        </div>
+        <div class="col-md-4">
           {{ form.opening_balance.label(class="form-label") }}
           <div class="input-group">
             <span class="input-group-text">{{ currency }}</span>
