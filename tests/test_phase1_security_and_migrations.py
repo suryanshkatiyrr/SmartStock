@@ -493,7 +493,7 @@ def test_pre_alembic_database_upgrades_preserving_data_and_all_columns(tmp_path)
             )
 
         version = db.session.execute(text("SELECT version_num FROM alembic_version")).scalar()
-        assert version == "3c8e7b19a210"
+        assert version == "7f4a21c8e902"
 
         users = User.query.order_by(User.id.asc()).all()
         assert [u.username for u in users] == ["shopone", "shoptwo"]

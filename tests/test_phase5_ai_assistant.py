@@ -539,3 +539,127 @@ def test_assistant_large_history_new_and_clear_conversation(app, auth_client):
     assert clr["success"] is True
     assert clr["conversation"]["total_messages"] == 0
     assert clr["messages"] == []
+
+
+def test_floating_widget_rendered_across_pages_and_no_sidebar_link(app, auth_client):
+    # Unauthenticated login page must not include floating widget
+    anon = app.test_client()
+    login_page = anon.get("/login")
+    assert login_page.status_code == 200
+    assert b"ssChatRoot" not in login_page.data
+
+    # Authenticated dashboard & inventory pages include floating widget without sidebar AI Assistant entry
+    for url in ("/", "/products/", "/reports/"):
+        resp = auth_client.get(url)
+        assert resp.status_code == 200
+        assert b'id="ssChatRoot"' in resp.data
+        assert b'id="ssChatLauncher"' in resp.data
+        assert b'id="ssChatWidget"' in resp.data
+        assert b'id="ssChatMinimizeBtn"' in resp.data
+        assert b'id="ssChatCloseBtn"' in resp.data
+        assert b'id="ssChatClearBtn"' in resp.data
+        assert b'id="ssChatLanguage"' in resp.data
+        assert b'<option value="en" selected>English</option>' in resp.data
+        assert "हिंदी (Hindi)".encode("utf-8") in resp.data
+        # Sidebar link entry replaced by floating widget
+        assert b'href="/assistant/"' not in resp.data
+
+
+def test_assistant_language_selector_persistence_and_strict_enforcement(app, auth_client, monkeypatch):
+    _seed_business_data(app)
+
+    # Default bootstrap returns English and exact 4 EN + 4 HI suggested questions
+    boot = auth_client.get("/assistant/api/widget/bootstrap").get_json()
+    assert boot["success"] is True
+    assert boot["language"] == "en"
+    assert boot["suggested_questions"]["en"] == [
+        "What are my total sales this month?",
+        "Which products need restocking?",
+        "Show my best-selling products.",
+        "What is my estimated gross profit?",
+    ]
+    assert boot["suggested_questions"]["hi"] == [
+        "इस महीने मेरी कुल बिक्री कितनी है?",
+        "किन उत्पादों का स्टॉक कम है?",
+        "सबसे ज्यादा बिकने वाले उत्पाद कौन से हैं?",
+        "मेरा अनुमानित सकल लाभ कितना है?",
+    ]
+
+    # Unsupported languages strictly rejected
+    bad_lang = auth_client.post("/assistant/api/preferences", json={"language": "fr"})
+    assert bad_lang.status_code == 400
+
+    # Switch to Hindi and verify DB persistence across pages and fresh login session
+    pref = auth_client.post("/assistant/api/preferences", json={"language": "hi"})
+    assert pref.status_code == 200
+    assert pref.get_json()["language"] == "hi"
+
+    prod_page = auth_client.get("/products/")
+    assert b'data-default-lang="hi"' in prod_page.data
+
+    # Fresh session login for same user still preserves Hindi
+    relogin = app.test_client()
+    assert relogin.post("/login", data={"username": "testadmin", "password": "secret123"}).status_code == 302
+    assert relogin.get("/assistant/api/preferences").get_json()["language"] == "hi"
+
+    # Hindi queries return Hindi responses
+    hi_prompts = [
+        ("इस महीने मेरी कुल बिक्री कितनी है?", "sales_summary", "कुल राजस्व"),
+        ("किन उत्पादों का स्टॉक कम है?", "low_or_out_of_stock", "स्टॉक चेतावनी"),
+        ("सबसे ज्यादा बिकने वाले उत्पाद कौन से हैं?", "top_products", "सबसे ज्यादा बिकने वाले उत्पाद"),
+        ("मेरा अनुमानित सकल लाभ कितना है?", "gross_profit", "अनुमानित सकल लाभ"),
+    ]
+    for q, exp_intent, exp_hi in hi_prompts:
+        r = auth_client.post("/assistant/api/chat", json={"message": q, "language": "hi"}).get_json()
+        assert r["success"] is True
+        assert r["language"] == "hi"
+        assert r["intent"] == exp_intent
+        assert exp_hi in r["assistant_message"]["content"]
+
+    # Language lock: English input while Hindi is active still replies strictly in Hindi
+    cross_hi = auth_client.post(
+        "/assistant/api/chat",
+        json={"message": "What were my total sales this month?", "language": "hi"},
+    ).get_json()
+    assert cross_hi["language"] == "hi"
+    assert "कुल बिक्री" in cross_hi["assistant_message"]["content"]
+
+    # Language lock: Hindi input while English is active replies strictly in English
+    cross_en = auth_client.post(
+        "/assistant/api/chat",
+        json={"message": "इस महीने मेरी कुल बिक्री कितनी है?", "language": "en"},
+    ).get_json()
+    assert cross_en["language"] == "en"
+    assert "Total Revenue" in cross_en["assistant_message"]["content"]
+
+    # Verify external LLM system instructions enforce active language
+    captured_prompts = []
+
+    class _FakeResp:
+        def __init__(self, payload: dict):
+            self._buf = io.BytesIO(json.dumps(payload).encode("utf-8"))
+
+        def read(self):
+            return self._buf.read()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    def _mock_open(req, timeout=12):
+        body = json.loads(req.data.decode("utf-8"))
+        captured_prompts.append(body["messages"][0]["content"])
+        return _FakeResp({"choices": [{"message": {"content": "महीने की कुल बिक्री $225.00 है।"}}]})
+
+    app.config["AI_PROVIDER"] = "openai"
+    app.config["AI_API_KEY"] = "test-key"
+    monkeypatch.setattr("app.assistant_service.urllib.request.urlopen", _mock_open)
+    llm_hi = auth_client.post(
+        "/assistant/api/chat",
+        json={"message": "What are my total sales this month?", "language": "hi"},
+    ).get_json()
+    assert llm_hi["success"] is True
+    assert "STRICTLY in Hindi" in captured_prompts[-1]
+

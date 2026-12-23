@@ -274,7 +274,11 @@ def _schema_needs_phase1_upgrade() -> bool:
         return True
     user_cols = {col["name"] for col in inspector.get_columns("users")}
     product_cols = {col["name"] for col in inspector.get_columns("products")}
-    return "auth_token_version" not in user_cols or "barcode" not in product_cols
+    return (
+        "auth_token_version" not in user_cols
+        or "assistant_language" not in user_cols
+        or "barcode" not in product_cols
+    )
 
 
 def _ensure_production_schema_ready() -> None:

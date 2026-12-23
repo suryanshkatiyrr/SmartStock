@@ -132,13 +132,6 @@
           <span>AI Intelligence</span>
         </a>
         {% endif %}
-        {% if can('assistant.use') %}
-        <a href="{{ url_for('assistant.index') }}"
-           class="sidebar-link {% if request.blueprint == 'assistant' %}active{% endif %}">
-          <i class="bi bi-chat-dots-fill"></i>
-          <span>AI Assistant</span>
-        </a>
-        {% endif %}
         <a href="{{ url_for('settings.index') }}"
            class="sidebar-link {% if request.blueprint == 'settings' %}active{% endif %}">
           <i class="bi bi-gear-fill"></i>
@@ -301,9 +294,94 @@
     </div>
   </div>
 
+  {% if current_user.is_authenticated and can('assistant.use') and request.blueprint != 'assistant' %}
+  <!-- Floating SmartStock AI Assistant Widget -->
+  <div id="ssChatRoot"
+       class="ss-chat-root no-print"
+       data-default-lang="{{ current_user.assistant_language or 'en' }}"
+       data-bootstrap-url="{{ url_for('assistant.api_widget_bootstrap') }}"
+       data-chat-url="{{ url_for('assistant.api_chat') }}"
+       data-preferences-url="{{ url_for('assistant.api_preferences') }}"
+       data-conversations-url="{{ url_for('assistant.api_list_conversations') }}">
+    <button type="button"
+            id="ssChatLauncher"
+            class="ss-chat-launcher"
+            aria-label="Open SmartStock AI Assistant"
+            aria-expanded="false">
+      <span class="ss-chat-launcher-icon"><i class="bi bi-stars"></i></span>
+      <span class="ss-chat-launcher-text d-none d-sm-inline" id="ssChatLauncherText">AI Assistant</span>
+    </button>
+
+    <section id="ssChatWidget"
+             class="ss-chat-widget"
+             role="dialog"
+             aria-label="SmartStock AI Assistant"
+             aria-hidden="true">
+      <header class="ss-chat-header" id="ssChatHeader">
+        <div class="ss-chat-title-wrap">
+          <span class="ss-chat-badge"><i class="bi bi-robot"></i></span>
+          <div class="min-w-0">
+            <div class="ss-chat-title">SmartStock AI Assistant</div>
+            <div class="ss-chat-subtitle" id="ssChatSubtitle">Live business insights</div>
+          </div>
+        </div>
+        <div class="ss-chat-controls">
+          <select id="ssChatLanguage" class="ss-chat-lang-select" aria-label="Assistant Language">
+            <option value="en" {% if (current_user.assistant_language or 'en') == 'en' %}selected{% endif %}>English</option>
+            <option value="hi" {% if current_user.assistant_language == 'hi' %}selected{% endif %}>हिंदी (Hindi)</option>
+          </select>
+          <button type="button" class="ss-chat-icon-btn" id="ssChatClearBtn" title="Clear conversation" aria-label="Clear conversation">
+            <i class="bi bi-trash3"></i>
+          </button>
+          <button type="button" class="ss-chat-icon-btn" id="ssChatMinimizeBtn" title="Minimize" aria-label="Minimize">
+            <i class="bi bi-dash-lg"></i>
+          </button>
+          <button type="button" class="ss-chat-icon-btn" id="ssChatCloseBtn" title="Close" aria-label="Close">
+            <i class="bi bi-x-lg"></i>
+          </button>
+        </div>
+      </header>
+
+      <div class="ss-chat-body" id="ssChatBody">
+        <div class="ss-chat-status d-none" id="ssChatStatusBanner"></div>
+
+        <div class="ss-chat-suggestions" id="ssChatSuggestionsWrap">
+          <span class="ss-chat-suggestions-label" id="ssChatSuggestionsLabel">Try asking:</span>
+          <div class="ss-chat-suggestions-list" id="ssChatSuggestions"></div>
+        </div>
+
+        <div class="alert alert-danger mx-2 mt-2 mb-0 py-1 px-2 small d-none" id="ssChatErrorBox" role="alert"></div>
+
+        <div class="ss-chat-messages" id="ssChatMessages"></div>
+
+        <div class="ss-chat-loading d-none" id="ssChatLoading">
+          <div class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></div>
+          <span id="ssChatLoadingText">Analyzing your business records...</span>
+        </div>
+
+        <form class="ss-chat-composer" id="ssChatForm" autocomplete="off">
+          <input type="text"
+                 class="form-control form-control-sm"
+                 id="ssChatInput"
+                 maxlength="1000"
+                 placeholder="Ask about sales, stock, or profit..."
+                 aria-label="Ask SmartStock AI Assistant">
+          <button type="submit" class="btn btn-primary btn-sm px-3 d-inline-flex align-items-center gap-1" id="ssChatSendBtn">
+            <i class="bi bi-send-fill"></i>
+            <span id="ssChatSendText">Send</span>
+          </button>
+        </form>
+      </div>
+    </section>
+  </div>
+  {% endif %}
+
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+  {% if current_user.is_authenticated and can('assistant.use') and request.blueprint != 'assistant' %}
+  <script src="{{ url_for('static', filename='js/assistant_widget.js') }}"></script>
+  {% endif %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

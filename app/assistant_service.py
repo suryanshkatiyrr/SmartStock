@@ -3,7 +3,7 @@ import os
 import re
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 from flask import current_app
@@ -19,6 +19,7 @@ from app.models import (
     Sale,
     SaleItem,
     Supplier,
+    User,
     db,
     utc_now,
 )
@@ -28,20 +29,25 @@ from app.tenancy import has_permission
 
 MAX_PROMPT_LENGTH = 1000
 MAX_HISTORY_FOR_LLM = 8
+SUPPORTED_LANGUAGES = ("en", "hi")
 
-SUGGESTED_QUESTIONS = [
-    "What were my total sales this month?",
-    "Compare this month with last month.",
-    "Which products sold the most?",
-    "Which products are running out of stock?",
-    "Which products should I reorder?",
-    "What is my estimated gross profit?",
-    "Which products have low demand?",
-    "How much inventory value do I have?",
-    "Which customers have outstanding balances?",
-    "What are my pending supplier payments?",
-    "Give me business improvement recommendations.",
-]
+SUGGESTED_QUESTIONS_BY_LANG: dict[str, list[str]] = {
+    "en": [
+        "What are my total sales this month?",
+        "Which products need restocking?",
+        "Show my best-selling products.",
+        "What is my estimated gross profit?",
+    ],
+    "hi": [
+        "इस महीने मेरी कुल बिक्री कितनी है?",
+        "किन उत्पादों का स्टॉक कम है?",
+        "सबसे ज्यादा बिकने वाले उत्पाद कौन से हैं?",
+        "मेरा अनुमानित सकल लाभ कितना है?",
+    ],
+}
+
+# Backward-compatible alias
+SUGGESTED_QUESTIONS = SUGGESTED_QUESTIONS_BY_LANG["en"]
 
 INTENT_REQUIRED_PERMISSION: dict[str, str] = {
     "sales_summary": "reports.view",
@@ -67,13 +73,43 @@ _SQL_PROBE_RE = re.compile(
 )
 
 
+def normalize_language(raw_lang: str | None, *, strict: bool = False) -> str:
+    """Validate and normalize assistant language strictly to 'en' or 'hi'."""
+    val = (raw_lang or "").strip().lower()
+    if not val:
+        return "en"
+    if val in SUPPORTED_LANGUAGES:
+        return val
+    if strict:
+        raise ValueError("Unsupported language. Only English ('en') and Hindi ('hi') are supported.")
+    return "en"
+
+
+def get_user_assistant_language(user_id: int) -> str:
+    user = db.session.get(User, user_id)
+    if not user:
+        return "en"
+    return normalize_language(getattr(user, "assistant_language", "en"))
+
+
+def set_user_assistant_language(user_id: int, language: str) -> str:
+    lang = normalize_language(language, strict=True)
+    user = db.session.get(User, user_id)
+    if not user:
+        raise PermissionError("Authenticated user not found.")
+    user.assistant_language = lang
+    db.session.commit()
+    return lang
+
+
 def _fmt_money(amount: Decimal | float | int, currency: str) -> str:
     val = Decimal(str(amount or 0)).quantize(Decimal("0.01"))
     return f"{currency}{val:,.2f}"
 
 
-def get_ai_provider_status() -> dict:
-    """Return non-sensitive AI provider status for backend/UI display."""
+def get_ai_provider_status(language: str = "en") -> dict:
+    """Return non-sensitive AI provider status localized in the active language."""
+    lang = normalize_language(language)
     provider = (current_app.config.get("AI_PROVIDER") or "none").strip().lower()
     timeout = float(current_app.config.get("AI_TIMEOUT_SECONDS") or 12.0)
 
@@ -97,49 +133,64 @@ def get_ai_provider_status() -> dict:
         model = (current_app.config.get("AI_MODEL") or "gpt-4o-mini").strip()
         base_url = (current_app.config.get("AI_BASE_URL") or "").rstrip("/")
     else:
+        msg = (
+            "बाहरी LLM प्रदाता कॉन्फ़िगर नहीं है (AI_PROVIDER=none)। SmartStock Assistant सीधे सत्यापित डेटाबेस विश्लेषण से उत्तर दे रहा है।"
+            if lang == "hi"
+            else (
+                "No external LLM provider is configured (AI_PROVIDER=none). "
+                "SmartStock Assistant is answering directly from verified SQLAlchemy analytics. "
+                "To enable external LLM phrasing, set AI_PROVIDER and AI_API_KEY in your environment."
+            )
+        )
         return {
             "configured": False,
             "provider": "none",
             "model": "",
             "base_url": "",
             "timeout_seconds": timeout,
-            "message": (
-                "No external LLM provider is configured (AI_PROVIDER=none). "
-                "SmartStock Assistant is answering directly from verified SQLAlchemy analytics. "
-                "To enable external LLM phrasing, set AI_PROVIDER and AI_API_KEY in your environment."
-            ),
+            "message": msg,
         }
 
     if not api_key or (provider == "openai_compatible" and not base_url):
+        msg = (
+            f"AI_PROVIDER '{provider}' सेट है, लेकिन आवश्यक API कुंजी या एंडपॉइंट मौजूद नहीं है।"
+            if lang == "hi"
+            else (
+                f"AI_PROVIDER is set to '{provider}', but required API credentials/endpoint are missing. "
+                "Set AI_API_KEY (and AI_BASE_URL for custom endpoints) in environment variables."
+            )
+        )
         return {
             "configured": False,
             "provider": provider,
             "model": model,
             "base_url": base_url,
             "timeout_seconds": timeout,
-            "message": (
-                f"AI_PROVIDER is set to '{provider}', but required API credentials/endpoint are missing. "
-                "Set AI_API_KEY (and AI_BASE_URL for custom endpoints) in environment variables."
-            ),
+            "message": msg,
         }
 
+    msg = (
+        f"{provider.upper()} ({model}) लाइव SmartStock डेटा से जुड़ा है।"
+        if lang == "hi"
+        else f"Connected to {provider.upper()} ({model}) grounded with live SmartStock data."
+    )
     return {
         "configured": True,
         "provider": provider,
         "model": model,
         "base_url": base_url,
         "timeout_seconds": timeout,
-        "message": f"Connected to {provider.upper()} ({model}) grounded with live SmartStock data.",
+        "message": msg,
     }
 
 
 def _detect_period(text: str) -> str:
     q = text.lower()
-    if any(k in q for k in ("today", "daily", "this day")):
+    if any(k in q for k in ("today", "daily", "this day", "आज", "दैनिक")):
         return "daily"
-    if any(k in q for k in ("this week", "weekly", "last 7 days", "past 7 days", "7 days")):
+    if any(k in q for k in ("this week", "weekly", "last 7 days", "past 7 days", "7 days", "सप्ताह", "साप्ताहिक")):
         return "weekly"
-    if any(k in q for k in ("all time", "overall", "ever", "total ever")):
+    if any(k in q for k in ("all time", "overall", "ever", "total ever", "अब तक", "कुल मिलाकर")):
         return "all"
     return "monthly"
 
@@ -163,7 +214,7 @@ def _match_org_product(text: str, org_id: int) -> Product | None:
 
 
 def classify_intent(prompt: str, org_id: int) -> tuple[str, dict]:
-    """Deterministically route natural-language prompt to a safe backend query intent."""
+    """Deterministically route English/Hindi natural-language prompt to a safe backend query intent."""
     text = (prompt or "").strip()
     q = text.lower()
     period = _detect_period(q)
@@ -171,65 +222,68 @@ def classify_intent(prompt: str, org_id: int) -> tuple[str, dict]:
     if _SQL_PROBE_RE.search(text):
         return "unsupported_query", {"reason": "sql_disallowed"}
 
-    if any(k in q for k in ("compare", "vs last month", "versus last month", "previous month", "last month")):
-        if any(k in q for k in ("sale", "revenue", "month", "profit", "growth", "perform", "order")):
+    if any(k in q for k in ("compare", "vs last month", "versus last month", "previous month", "last month", "तुलना", "पिछले महीने", "पिछला महीना")):
+        if any(k in q for k in ("sale", "revenue", "month", "profit", "growth", "perform", "order", "बिक्री", "महीने", "लाभ")):
             return "compare_months", {"period": "monthly"}
 
-    if any(k in q for k in ("recommend", "improve", "insight", "advice", "suggest action", "what should i do", "highlight")):
-        if "reorder" not in q:
+    if any(k in q for k in ("recommend", "improve", "insight", "advice", "suggest action", "what should i do", "highlight", "सुझाव", "सलाह", "बेहतर")):
+        if "reorder" not in q and "रीऑर्डर" not in q:
             return "recommendations", {"period": period}
 
-    if any(k in q for k in ("reorder", "restock", "replenish", "order more", "what should i buy")):
+    if any(k in q for k in ("reorder", "restock", "replenish", "order more", "what should i buy", "रीऑर्डर", "फिर से मंगवा")):
         return "reorder_suggestions", {"period": period}
 
-    if any(k in q for k in ("low demand", "slow moving", "slow-moving", "dead stock", "not selling", "declining demand", "worst", "least selling", "low performing")):
+    if any(k in q for k in ("low demand", "slow moving", "slow-moving", "dead stock", "not selling", "declining demand", "worst", "least selling", "low performing", "कम मांग", "धीमी बिक्री", "डेड स्टॉक", "नहीं बिक")):
         return "low_demand_products", {"period": period}
 
-    if any(k in q for k in ("running out", "out of stock", "low stock", "stock alert", "shortage", "empty stock")):
+    if any(k in q for k in ("running out", "out of stock", "low stock", "stock alert", "shortage", "empty stock", "स्टॉक कम", "कम स्टॉक", "खत्म", "स्टॉक खत्म")):
         return "low_or_out_of_stock", {"period": period}
 
-    if any(k in q for k in ("inventory value", "stock value", "valuation", "worth of inventory", "how much stock value")):
+    if any(k in q for k in ("inventory value", "stock value", "valuation", "worth of inventory", "how much stock value", "इन्वेंटरी मूल्य", "स्टॉक मूल्य", "स्टॉक कीमत")):
         return "inventory_valuation", {"period": period}
 
-    if any(k in q for k in ("customer", "udhaar", "receivable", "owe me", "due from customer", "credit balance")):
-        if any(k in q for k in ("balance", "due", "owe", "udhaar", "outstanding", "pending", "credit")):
+    if any(k in q for k in ("customer", "udhaar", "receivable", "owe me", "due from customer", "credit balance", "ग्राहक", "उधार")):
+        if any(k in q for k in ("balance", "due", "owe", "udhaar", "outstanding", "pending", "credit", "बकाया", "उधार", "बाकी")):
             return "customer_balances", {"period": period}
 
-    if any(k in q for k in ("supplier", "vendor", "payable", "pending payment", "owe supplier", "pending supplier")):
+    if any(k in q for k in ("supplier", "vendor", "payable", "pending payment", "owe supplier", "pending supplier", "सप्लायर", "आपूर्तिकर्ता", "देय")):
         return "supplier_payables", {"period": period}
 
-    if any(k in q for k in ("gross profit", "net profit", "profit", "margin", "earnings")):
+    if any(k in q for k in ("gross profit", "net profit", "profit", "margin", "earnings", "सकल लाभ", "लाभ", "मुनाफा", "शुद्ध लाभ")):
         return "gross_profit", {"period": period}
 
-    if any(k in q for k in ("expense", "spending", "overhead", "rent", "utility", "cost spent")):
+    if any(k in q for k in ("expense", "spending", "overhead", "rent", "utility", "cost spent", "खर्च", "व्यय")):
         return "expense_summary", {"period": period}
 
-    if any(k in q for k in ("purchase", "procurement", "po ", "purchase order")):
+    if any(k in q for k in ("purchase", "procurement", "po ", "purchase order", "खरीद", "परचेज")):
         return "purchase_summary", {"period": period}
 
-    if any(k in q for k in ("sold the most", "best selling", "best-selling", "top selling", "top product", "most sold", "popular product")):
+    if any(k in q for k in ("sold the most", "best selling", "best-selling", "top selling", "top product", "most sold", "popular product", "सबसे ज्यादा बिकने", "बेस्ट सेलिंग", "टॉप प्रोडक्ट")):
         return "top_products", {"period": period}
 
     matched_product = _match_org_product(text, org_id)
     if matched_product and any(
-        k in q for k in ("stock", "sell", "sold", "sales", "price", "forecast", "how is", "about", "status", "left")
+        k in q for k in ("stock", "sell", "sold", "sales", "price", "forecast", "how is", "about", "status", "left", "बिक्री", "स्टॉक")
     ):
         return "product_lookup", {"product_id": matched_product.id}
 
-    if any(k in q for k in ("sale", "sales", "revenue", "turnover", "billing", "invoice", "business summary", "overview")):
+    if any(k in q for k in ("sale", "sales", "revenue", "turnover", "billing", "invoice", "business summary", "overview", "बिक्री", "राजस्व", "सेल")):
         return "sales_summary", {"period": period}
 
     if matched_product:
         return "product_lookup", {"product_id": matched_product.id}
 
-    if any(k in q for k in ("inventory", "stock")):
+    if any(k in q for k in ("inventory", "stock", "इन्वेंटरी", "स्टॉक")):
         return "inventory_valuation", {"period": period}
 
     return "unsupported_query", {"reason": "out_of_scope"}
 
 
-def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str) -> dict:
-    """Execute strict parameterized backend queries for an authorized intent."""
+def _build_facts_and_reply(
+    intent: str, params: dict, org_id: int, currency: str, language: str = "en"
+) -> dict:
+    """Execute strict parameterized backend queries and format strictly in English or Hindi."""
+    lang = normalize_language(language)
     now = utc_now()
 
     if intent == "sales_summary":
@@ -246,31 +300,75 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
         aov = report["avg_order_value"]
         last7_rev = last7["total_revenue"]
         prev7_rev = prev7["total_revenue"]
+
         if prev7_rev > 0:
             trend_pct = float(((last7_rev - prev7_rev) / prev7_rev) * Decimal("100"))
-            trend_text = f"7-day revenue trend is {trend_pct:+.1f}% ({_fmt_money(last7_rev, currency)} vs {_fmt_money(prev7_rev, currency)} prior 7 days)."
+            trend_text = (
+                f"पिछले 7 दिनों की बिक्री प्रवृत्ति {trend_pct:+.1f}% है ({_fmt_money(last7_rev, currency)} बनाम पिछले 7 दिन {_fmt_money(prev7_rev, currency)})।"
+                if lang == "hi"
+                else f"7-day revenue trend is {trend_pct:+.1f}% ({_fmt_money(last7_rev, currency)} vs {_fmt_money(prev7_rev, currency)} prior 7 days)."
+            )
         elif last7_rev > 0:
-            trend_text = f"Last 7 days recorded {_fmt_money(last7_rev, currency)} (no sales in prior 7 days)."
+            trend_text = (
+                f"पिछले 7 दिनों में {_fmt_money(last7_rev, currency)} की बिक्री दर्ज हुई (उससे पहले 7 दिनों में कोई बिक्री नहीं थी)।"
+                if lang == "hi"
+                else f"Last 7 days recorded {_fmt_money(last7_rev, currency)} (no sales in prior 7 days)."
+            )
         else:
-            trend_text = "No sales recorded in the last 14 days for a weekly trend."
+            trend_text = (
+                "साप्ताहिक प्रवृत्ति के लिए पिछले 14 दिनों में कोई बिक्री दर्ज नहीं हुई है।"
+                if lang == "hi"
+                else "No sales recorded in the last 14 days for a weekly trend."
+            )
 
         if orders == 0:
             answer = (
-                f"For {report['period_label']}, there are 0 recorded sales invoices ({_fmt_money(0, currency)} total revenue).\n"
-                f"Once you record sales in POS Billing, sales totals and trends will appear here."
+                f"{report['period_label']} में 0 बिक्री चालान दर्ज हैं (कुल राजस्व {_fmt_money(0, currency)})।\n"
+                "POS Billing में बिक्री दर्ज करने के बाद यहाँ आंकड़े दिखाई देंगे।"
+                if lang == "hi"
+                else (
+                    f"For {report['period_label']}, there are 0 recorded sales invoices ({_fmt_money(0, currency)} total revenue).\n"
+                    "Once you record sales in POS Billing, sales totals and trends will appear here."
+                )
             )
         else:
             pay_bits = ", ".join(
                 f"{m}: {_fmt_money(amt, currency)}" for m, amt in report["payment_totals"].items()
             )
-            answer = (
-                f"{report['period_label']}:\n"
-                f"- Total Revenue: {_fmt_money(rev, currency)} across {orders} invoice(s)\n"
-                f"- Average Order Value: {_fmt_money(aov, currency)}\n"
-                f"- Discounts Given: {_fmt_money(report['total_discounts'], currency)} | Tax Collected: {_fmt_money(report['total_tax'], currency)}\n"
-                f"- Payment Breakdown: {pay_bits or 'N/A'}\n"
-                f"- Trend: {trend_text}"
-            )
+            if lang == "hi":
+                answer = (
+                    f"{report['period_label']} की कुल बिक्री:\n"
+                    f"- कुल राजस्व: {_fmt_money(rev, currency)} ({orders} चालान/इनवॉइस)\n"
+                    f"- औसत ऑर्डर मूल्य: {_fmt_money(aov, currency)}\n"
+                    f"- दी गई छूट: {_fmt_money(report['total_discounts'], currency)} | कर (Tax): {_fmt_money(report['total_tax'], currency)}\n"
+                    f"- भुगतान विवरण: {pay_bits or 'उपलब्ध नहीं'}\n"
+                    f"- बिक्री प्रवृत्ति: {trend_text}"
+                )
+            else:
+                answer = (
+                    f"{report['period_label']}:\n"
+                    f"- Total Revenue: {_fmt_money(rev, currency)} across {orders} invoice(s)\n"
+                    f"- Average Order Value: {_fmt_money(aov, currency)}\n"
+                    f"- Discounts Given: {_fmt_money(report['total_discounts'], currency)} | Tax Collected: {_fmt_money(report['total_tax'], currency)}\n"
+                    f"- Payment Breakdown: {pay_bits or 'N/A'}\n"
+                    f"- Trend: {trend_text}"
+                )
+
+        basis = (
+            [
+                {"label": "अवधि", "value": report["period_label"]},
+                {"label": "कुल राजस्व", "value": _fmt_money(rev, currency)},
+                {"label": "चालान", "value": str(orders)},
+                {"label": "औसत ऑर्डर", "value": _fmt_money(aov, currency)},
+            ]
+            if lang == "hi"
+            else [
+                {"label": "Period", "value": report["period_label"]},
+                {"label": "Revenue", "value": _fmt_money(rev, currency)},
+                {"label": "Invoices", "value": str(orders)},
+                {"label": "Avg Order", "value": _fmt_money(aov, currency)},
+            ]
+        )
         return {
             "intent": intent,
             "answer": answer,
@@ -284,12 +382,7 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
                 "last_7d_revenue": float(last7_rev),
                 "prev_7d_revenue": float(prev7_rev),
             },
-            "basis": [
-                {"label": "Period", "value": report["period_label"]},
-                {"label": "Revenue", "value": _fmt_money(rev, currency)},
-                {"label": "Invoices", "value": str(orders)},
-                {"label": "Avg Order", "value": _fmt_money(aov, currency)},
-            ],
+            "basis": basis,
         }
 
     if intent == "compare_months":
@@ -305,20 +398,47 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
         if prev_rev > 0:
             rev_pct_str = f"{float((rev_diff / prev_rev) * Decimal('100')):+.1f}%"
         elif cur_rev > 0:
-            rev_pct_str = "N/A (no sales recorded last month)"
+            rev_pct_str = (
+                "उपलब्ध नहीं (पिछले महीने कोई बिक्री नहीं थी)"
+                if lang == "hi"
+                else "N/A (no sales recorded last month)"
+            )
         else:
-            rev_pct_str = "0.0% (no sales in either month)"
+            rev_pct_str = "0.0%"
 
         cur_name = now.strftime("%B %Y")
         prev_name = prev_start.strftime("%B %Y")
-        answer = (
-            f"Month-over-Month Comparison ({cur_name} vs. {prev_name}):\n"
-            f"- Revenue: {_fmt_money(cur_rev, currency)} vs. {_fmt_money(prev_rev, currency)} ({_fmt_money(rev_diff, currency)}, {rev_pct_str})\n"
-            f"- Invoices: {cur['total_orders']} vs. {prev['total_orders']}\n"
-            f"- Estimated Gross Profit: {_fmt_money(cur['estimated_profit'], currency)} vs. {_fmt_money(prev['estimated_profit'], currency)}\n"
-            f"- Recorded Expenses: {_fmt_money(cur['total_expenses'], currency)} vs. {_fmt_money(prev['total_expenses'], currency)}\n"
-            f"- Estimated Net Profit: {_fmt_money(cur['net_profit'], currency)} vs. {_fmt_money(prev['net_profit'], currency)}"
-        )
+        if lang == "hi":
+            answer = (
+                f"मासिक तुलना ({cur_name} बनाम {prev_name}):\n"
+                f"- कुल बिक्री राजस्व: {_fmt_money(cur_rev, currency)} बनाम {_fmt_money(prev_rev, currency)} (अंतर: {_fmt_money(rev_diff, currency)}, {rev_pct_str})\n"
+                f"- चालान संख्या: {cur['total_orders']} बनाम {prev['total_orders']}\n"
+                f"- अनुमानित सकल लाभ: {_fmt_money(cur['estimated_profit'], currency)} बनाम {_fmt_money(prev['estimated_profit'], currency)}\n"
+                f"- दर्ज खर्च: {_fmt_money(cur['total_expenses'], currency)} बनाम {_fmt_money(prev['total_expenses'], currency)}\n"
+                f"- अनुमानित शुद्ध लाभ: {_fmt_money(cur['net_profit'], currency)} बनाम {_fmt_money(prev['net_profit'], currency)}"
+            )
+            basis = [
+                {"label": cur_name, "value": _fmt_money(cur_rev, currency)},
+                {"label": prev_name, "value": _fmt_money(prev_rev, currency)},
+                {"label": "बदलाव", "value": rev_pct_str},
+                {"label": "चालान", "value": f"{cur['total_orders']} बनाम {prev['total_orders']}"},
+            ]
+        else:
+            answer = (
+                f"Month-over-Month Comparison ({cur_name} vs. {prev_name}):\n"
+                f"- Revenue: {_fmt_money(cur_rev, currency)} vs. {_fmt_money(prev_rev, currency)} ({_fmt_money(rev_diff, currency)}, {rev_pct_str})\n"
+                f"- Invoices: {cur['total_orders']} vs. {prev['total_orders']}\n"
+                f"- Estimated Gross Profit: {_fmt_money(cur['estimated_profit'], currency)} vs. {_fmt_money(prev['estimated_profit'], currency)}\n"
+                f"- Recorded Expenses: {_fmt_money(cur['total_expenses'], currency)} vs. {_fmt_money(prev['total_expenses'], currency)}\n"
+                f"- Estimated Net Profit: {_fmt_money(cur['net_profit'], currency)} vs. {_fmt_money(prev['net_profit'], currency)}"
+            )
+            basis = [
+                {"label": cur_name, "value": _fmt_money(cur_rev, currency)},
+                {"label": prev_name, "value": _fmt_money(prev_rev, currency)},
+                {"label": "Change", "value": rev_pct_str},
+                {"label": "Orders", "value": f"{cur['total_orders']} vs {prev['total_orders']}"},
+            ]
+
         return {
             "intent": intent,
             "answer": answer,
@@ -334,12 +454,7 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
                 "current_net_profit": float(cur["net_profit"]),
                 "previous_net_profit": float(prev["net_profit"]),
             },
-            "basis": [
-                {"label": cur_name, "value": _fmt_money(cur_rev, currency)},
-                {"label": prev_name, "value": _fmt_money(prev_rev, currency)},
-                {"label": "Change", "value": rev_pct_str},
-                {"label": "Orders", "value": f"{cur['total_orders']} vs {prev['total_orders']}"},
-            ],
+            "basis": basis,
         }
 
     if intent == "top_products":
@@ -347,20 +462,40 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
         report = get_sales_report_data(org_id=org_id, period=period)
         best = report["best_sellers"]
         if not best:
-            answer = f"No product sales were recorded in {report['period_label']}."
-            basis = [{"label": "Period", "value": report["period_label"]}, {"label": "Sold SKUs", "value": "0"}]
+            answer = (
+                f"{report['period_label']} में कोई उत्पाद बिक्री दर्ज नहीं हुई है।"
+                if lang == "hi"
+                else f"No product sales were recorded in {report['period_label']}."
+            )
+            basis = (
+                [{"label": "अवधि", "value": report["period_label"]}, {"label": "बिक्री उत्पाद", "value": "0"}]
+                if lang == "hi"
+                else [{"label": "Period", "value": report["period_label"]}, {"label": "Sold SKUs", "value": "0"}]
+            )
         else:
-            lines = [f"Top Selling Products ({report['period_label']}):"]
-            for idx, row in enumerate(best[:7], start=1):
-                lines.append(
-                    f"{idx}. {row.product_name} ({row.product_sku}): {int(row.units_sold or 0)} units | {_fmt_money(row.revenue or 0, currency)}"
-                )
+            if lang == "hi":
+                lines = [f"सबसे ज्यादा बिकने वाले उत्पाद ({report['period_label']}):"]
+                for idx, row in enumerate(best[:7], start=1):
+                    lines.append(
+                        f"{idx}. {row.product_name} ({row.product_sku}): {int(row.units_sold or 0)} यूनिट | {_fmt_money(row.revenue or 0, currency)}"
+                    )
+                basis = [
+                    {"label": "अवधि", "value": report["period_label"]},
+                    {"label": "शीर्ष उत्पाद", "value": f"{best[0].product_name} ({int(best[0].units_sold or 0)} यूनिट)"},
+                    {"label": "कुल सूचीबद्ध", "value": str(min(len(best), 7))},
+                ]
+            else:
+                lines = [f"Top Selling Products ({report['period_label']}):"]
+                for idx, row in enumerate(best[:7], start=1):
+                    lines.append(
+                        f"{idx}. {row.product_name} ({row.product_sku}): {int(row.units_sold or 0)} units | {_fmt_money(row.revenue or 0, currency)}"
+                    )
+                basis = [
+                    {"label": "Period", "value": report["period_label"]},
+                    {"label": "#1 Product", "value": f"{best[0].product_name} ({int(best[0].units_sold or 0)} units)"},
+                    {"label": "Top SKUs Listed", "value": str(min(len(best), 7))},
+                ]
             answer = "\n".join(lines)
-            basis = [
-                {"label": "Period", "value": report["period_label"]},
-                {"label": "#1 Product", "value": f"{best[0].product_name} ({int(best[0].units_sold or 0)} units)"},
-                {"label": "Top SKUs Listed", "value": str(min(len(best), 7))},
-            ]
         return {
             "intent": intent,
             "answer": answer,
@@ -388,19 +523,51 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
         out_of_stock = [p for p in products if int(p.quantity) <= 0]
         low_stock = [p for p in products if 0 < int(p.quantity) <= int(p.min_stock_level)]
         if not products:
-            answer = "Your catalog currently has no active products."
+            answer = (
+                "आपके कैटलॉग में अभी कोई सक्रिय उत्पाद नहीं है।"
+                if lang == "hi"
+                else "Your catalog currently has no active products."
+            )
         elif not out_of_stock and not low_stock:
-            answer = f"All {len(products)} active product(s) are above their minimum stock thresholds."
+            answer = (
+                f"सभी {len(products)} सक्रिय उत्पाद अपने न्यूनतम स्टॉक स्तर से ऊपर हैं।"
+                if lang == "hi"
+                else f"All {len(products)} active product(s) are above their minimum stock thresholds."
+            )
         else:
-            lines = [
-                f"Stock Alerts across {len(products)} active product(s):",
-                f"- Out of Stock: {len(out_of_stock)} | Low Stock (at or below min level): {len(low_stock)}",
-            ]
-            for p in out_of_stock[:5]:
-                lines.append(f"  [OUT] {p.name} ({p.sku}): 0 {p.unit} left (min {p.min_stock_level})")
-            for p in low_stock[:7]:
-                lines.append(f"  [LOW] {p.name} ({p.sku}): {p.quantity} {p.unit} left (min {p.min_stock_level})")
+            if lang == "hi":
+                lines = [
+                    f"{len(products)} सक्रिय उत्पादों में स्टॉक चेतावनी:",
+                    f"- आउट ऑफ स्टॉक: {len(out_of_stock)} | कम स्टॉक (न्यूनतम स्तर या कम): {len(low_stock)}",
+                ]
+                for p in out_of_stock[:5]:
+                    lines.append(f"  [स्टॉक खत्म] {p.name} ({p.sku}): 0 {p.unit} शेष (न्यूनतम {p.min_stock_level})")
+                for p in low_stock[:7]:
+                    lines.append(f"  [कम स्टॉक] {p.name} ({p.sku}): {p.quantity} {p.unit} शेष (न्यूनतम {p.min_stock_level})")
+            else:
+                lines = [
+                    f"Stock Alerts across {len(products)} active product(s):",
+                    f"- Out of Stock: {len(out_of_stock)} | Low Stock (at or below min level): {len(low_stock)}",
+                ]
+                for p in out_of_stock[:5]:
+                    lines.append(f"  [OUT] {p.name} ({p.sku}): 0 {p.unit} left (min {p.min_stock_level})")
+                for p in low_stock[:7]:
+                    lines.append(f"  [LOW] {p.name} ({p.sku}): {p.quantity} {p.unit} left (min {p.min_stock_level})")
             answer = "\n".join(lines)
+
+        basis = (
+            [
+                {"label": "आउट ऑफ स्टॉक", "value": str(len(out_of_stock))},
+                {"label": "कम स्टॉक", "value": str(len(low_stock))},
+                {"label": "सक्रिय उत्पाद", "value": str(len(products))},
+            ]
+            if lang == "hi"
+            else [
+                {"label": "Out of Stock", "value": str(len(out_of_stock))},
+                {"label": "Low Stock", "value": str(len(low_stock))},
+                {"label": "Active SKUs", "value": str(len(products))},
+            ]
+        )
         return {
             "intent": intent,
             "answer": answer,
@@ -409,11 +576,7 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
                 "out_of_stock": [{"sku": p.sku, "name": p.name, "qty": p.quantity, "min": p.min_stock_level} for p in out_of_stock[:10]],
                 "low_stock": [{"sku": p.sku, "name": p.name, "qty": p.quantity, "min": p.min_stock_level} for p in low_stock[:10]],
             },
-            "basis": [
-                {"label": "Out of Stock", "value": str(len(out_of_stock))},
-                {"label": "Low Stock", "value": str(len(low_stock))},
-                {"label": "Active SKUs", "value": str(len(products))},
-            ],
+            "basis": basis,
         }
 
     if intent == "gross_profit":
@@ -446,28 +609,61 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
 
         if report["total_orders"] == 0 and expenses == 0:
             answer = (
-                f"No sales or expenses were recorded in {report['period_label']}, so Revenue, Gross Profit, and Net Profit are all {_fmt_money(0, currency)}."
+                f"{report['period_label']} में कोई बिक्री या खर्च दर्ज नहीं है, इसलिए राजस्व, सकल लाभ और शुद्ध लाभ सभी {_fmt_money(0, currency)} हैं।"
+                if lang == "hi"
+                else f"No sales or expenses were recorded in {report['period_label']}, so Revenue, Gross Profit, and Net Profit are all {_fmt_money(0, currency)}."
             )
         else:
             notes = []
             if missing_cost_items > 0:
                 notes.append(
-                    f"Limitation: {missing_cost_items} sold line item(s) have a 0.00 purchase cost snapshot, which overstates gross profit."
+                    f"सीमा (Limitation): {missing_cost_items} बेचे गए आइटम की खरीद लागत 0.00 दर्ज है, जिससे सकल लाभ अधिक दिख सकता है।"
+                    if lang == "hi"
+                    else f"Limitation: {missing_cost_items} sold line item(s) have a 0.00 purchase cost snapshot, which overstates gross profit."
                 )
             if expenses == 0:
                 notes.append(
-                    "Note: No operating expenses were recorded in this period, so Net Profit equals Gross Profit."
+                    "नोट: इस अवधि में कोई परिचालन खर्च दर्ज नहीं हुआ है, इसलिए शुद्ध लाभ और सकल लाभ समान हैं।"
+                    if lang == "hi"
+                    else "Note: No operating expenses were recorded in this period, so Net Profit equals Gross Profit."
                 )
             note_block = ("\n" + "\n".join(notes)) if notes else ""
-            answer = (
-                f"Financial Profitability Summary ({report['period_label']}):\n"
-                f"- Total Sales Revenue: {_fmt_money(rev, currency)} (incl. {_fmt_money(tax, currency)} tax)\n"
-                f"- Estimated COGS (Purchase Cost Basis): {_fmt_money(cogs, currency)}\n"
-                f"- Estimated Gross Profit (Revenue - Tax - COGS): {_fmt_money(gross, currency)}\n"
-                f"- Recorded Operating Expenses: {_fmt_money(expenses, currency)}\n"
-                f"- Estimated Net Profit (Gross Profit - Expenses): {_fmt_money(net_profit, currency)}"
-                f"{note_block}"
-            )
+            if lang == "hi":
+                answer = (
+                    f"वित्तीय लाभ सारांश ({report['period_label']}):\n"
+                    f"- कुल बिक्री राजस्व: {_fmt_money(rev, currency)} (कर {_fmt_money(tax, currency)} सहित)\n"
+                    f"- अनुमानित खरीद लागत (COGS): {_fmt_money(cogs, currency)}\n"
+                    f"- अनुमानित सकल लाभ (राजस्व - कर - लागत): {_fmt_money(gross, currency)}\n"
+                    f"- दर्ज परिचालन खर्च: {_fmt_money(expenses, currency)}\n"
+                    f"- अनुमानित शुद्ध लाभ (सकल लाभ - खर्च): {_fmt_money(net_profit, currency)}"
+                    f"{note_block}"
+                )
+            else:
+                answer = (
+                    f"Financial Profitability Summary ({report['period_label']}):\n"
+                    f"- Total Sales Revenue: {_fmt_money(rev, currency)} (incl. {_fmt_money(tax, currency)} tax)\n"
+                    f"- Estimated COGS (Purchase Cost Basis): {_fmt_money(cogs, currency)}\n"
+                    f"- Estimated Gross Profit (Revenue - Tax - COGS): {_fmt_money(gross, currency)}\n"
+                    f"- Recorded Operating Expenses: {_fmt_money(expenses, currency)}\n"
+                    f"- Estimated Net Profit (Gross Profit - Expenses): {_fmt_money(net_profit, currency)}"
+                    f"{note_block}"
+                )
+
+        basis = (
+            [
+                {"label": "कुल राजस्व", "value": _fmt_money(rev, currency)},
+                {"label": "सकल लाभ", "value": _fmt_money(gross, currency)},
+                {"label": "खर्च", "value": _fmt_money(expenses, currency)},
+                {"label": "शुद्ध लाभ", "value": _fmt_money(net_profit, currency)},
+            ]
+            if lang == "hi"
+            else [
+                {"label": "Revenue", "value": _fmt_money(rev, currency)},
+                {"label": "Est. Gross Profit", "value": _fmt_money(gross, currency)},
+                {"label": "Expenses", "value": _fmt_money(expenses, currency)},
+                {"label": "Est. Net Profit", "value": _fmt_money(net_profit, currency)},
+            ]
+        )
         return {
             "intent": intent,
             "answer": answer,
@@ -481,12 +677,7 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
                 "net_profit": float(net_profit),
                 "missing_cost_items": missing_cost_items,
             },
-            "basis": [
-                {"label": "Revenue", "value": _fmt_money(rev, currency)},
-                {"label": "Est. Gross Profit", "value": _fmt_money(gross, currency)},
-                {"label": "Expenses", "value": _fmt_money(expenses, currency)},
-                {"label": "Est. Net Profit", "value": _fmt_money(net_profit, currency)},
-            ],
+            "basis": basis,
         }
 
     if intent == "low_demand_products":
@@ -496,26 +687,61 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
         dead = insights["dead_stock"]
         declining = insights["decreasing_demand"]
         if bundle["total_active_products"] == 0:
-            answer = "Your catalog has no active products to analyze for demand trends."
+            answer = (
+                "मांग विश्लेषण के लिए आपके कैटलॉग में कोई सक्रिय उत्पाद नहीं है।"
+                if lang == "hi"
+                else "Your catalog has no active products to analyze for demand trends."
+            )
         elif not slow and not dead and not declining:
             answer = (
-                f"Across {bundle['total_active_products']} active product(s), no products are currently flagged as slow-moving, dead stock, or declining."
+                f"{bundle['total_active_products']} सक्रिय उत्पादों में अभी कोई धीमी बिक्री या डेड स्टॉक उत्पाद नहीं मिला।"
+                if lang == "hi"
+                else f"Across {bundle['total_active_products']} active product(s), no products are currently flagged as slow-moving, dead stock, or declining."
             )
         else:
-            lines = ["Low-Demand & Slow-Moving Inventory Analysis (15d AI bundle):"]
-            if dead:
-                lines.append(f"- Dead Stock Candidates ({len(dead)}):")
-                for item in dead[:5]:
-                    lines.append(f"  * {item['name']} ({item['sku']}): stock {item['current_stock']} — {item['why']}")
-            if slow:
-                lines.append(f"- Slow-Moving Products ({len(slow)}):")
-                for item in slow[:5]:
-                    lines.append(f"  * {item['name']} ({item['sku']}): 30d sold {item['sold_30d']} — {item['why']}")
-            if declining:
-                lines.append(f"- Decreasing Demand ({len(declining)}):")
-                for item in declining[:5]:
-                    lines.append(f"  * {item['name']} ({item['sku']}): {item['why']}")
+            if lang == "hi":
+                lines = ["कम मांग और धीमी बिक्री वाले उत्पाद (AI विश्लेषण):"]
+                if dead:
+                    lines.append(f"- डेड स्टॉक उत्पाद ({len(dead)}):")
+                    for item in dead[:5]:
+                        lines.append(f"  * {item['name']} ({item['sku']}): स्टॉक {item['current_stock']} यूनिट — {item['why']}")
+                if slow:
+                    lines.append(f"- धीमी बिक्री वाले उत्पाद ({len(slow)}):")
+                    for item in slow[:5]:
+                        lines.append(f"  * {item['name']} ({item['sku']}): 30 दिन बिक्री {item['sold_30d']} — {item['why']}")
+                if declining:
+                    lines.append(f"- घटती मांग वाले उत्पाद ({len(declining)}):")
+                    for item in declining[:5]:
+                        lines.append(f"  * {item['name']} ({item['sku']}): {item['why']}")
+            else:
+                lines = ["Low-Demand & Slow-Moving Inventory Analysis (15d AI bundle):"]
+                if dead:
+                    lines.append(f"- Dead Stock Candidates ({len(dead)}):")
+                    for item in dead[:5]:
+                        lines.append(f"  * {item['name']} ({item['sku']}): stock {item['current_stock']} — {item['why']}")
+                if slow:
+                    lines.append(f"- Slow-Moving Products ({len(slow)}):")
+                    for item in slow[:5]:
+                        lines.append(f"  * {item['name']} ({item['sku']}): 30d sold {item['sold_30d']} — {item['why']}")
+                if declining:
+                    lines.append(f"- Decreasing Demand ({len(declining)}):")
+                    for item in declining[:5]:
+                        lines.append(f"  * {item['name']} ({item['sku']}): {item['why']}")
             answer = "\n".join(lines)
+
+        basis = (
+            [
+                {"label": "डेड स्टॉक", "value": str(len(dead))},
+                {"label": "धीमी बिक्री", "value": str(len(slow))},
+                {"label": "घटती मांग", "value": str(len(declining))},
+            ]
+            if lang == "hi"
+            else [
+                {"label": "Dead Stock", "value": str(len(dead))},
+                {"label": "Slow Moving", "value": str(len(slow))},
+                {"label": "Declining", "value": str(len(declining))},
+            ]
+        )
         return {
             "intent": intent,
             "answer": answer,
@@ -524,11 +750,7 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
                 "slow_moving": [{"sku": i["sku"], "name": i["name"], "sold_30d": i["sold_30d"], "why": i["why"]} for i in slow[:8]],
                 "decreasing_demand": [{"sku": i["sku"], "name": i["name"], "why": i["why"]} for i in declining[:8]],
             },
-            "basis": [
-                {"label": "Dead Stock", "value": str(len(dead))},
-                {"label": "Slow Moving", "value": str(len(slow))},
-                {"label": "Declining", "value": str(len(declining))},
-            ],
+            "basis": basis,
         }
 
     if intent == "inventory_valuation":
@@ -539,19 +761,49 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
         margin = (retail_val - cost_val).quantize(Decimal("0.01"))
         missing_cost = sum(1 for p in products if int(p.quantity or 0) > 0 and Decimal(p.purchase_price or 0) <= 0)
         if not products:
-            answer = "Your active catalog is empty, so current inventory valuation is " + _fmt_money(0, currency) + "."
-        else:
-            note = (
-                f"\nNote: {missing_cost} in-stock SKU(s) have a 0.00 purchase price, so cost valuation only reflects priced SKUs."
-                if missing_cost > 0
-                else ""
-            )
             answer = (
-                f"Current Inventory Valuation ({len(products)} active SKUs, {total_units} total units):\n"
-                f"- Cost Valuation (at Purchase Price): {_fmt_money(cost_val, currency)}\n"
-                f"- Potential Retail Valuation (at Selling Price): {_fmt_money(retail_val, currency)}\n"
-                f"- Projected Margin on Current Stock: {_fmt_money(margin, currency)}{note}"
+                f"आपका सक्रिय कैटलॉग खाली है, इसलिए वर्तमान इन्वेंटरी मूल्य {_fmt_money(0, currency)} है।"
+                if lang == "hi"
+                else "Your active catalog is empty, so current inventory valuation is " + _fmt_money(0, currency) + "."
             )
+        else:
+            if lang == "hi":
+                note = (
+                    f"\nनोट: {missing_cost} उत्पादों की खरीद कीमत 0.00 दर्ज है।"
+                    if missing_cost > 0
+                    else ""
+                )
+                answer = (
+                    f"वर्तमान इन्वेंटरी मूल्य ({len(products)} सक्रिय उत्पाद, {total_units} कुल यूनिट):\n"
+                    f"- खरीद लागत मूल्य: {_fmt_money(cost_val, currency)}\n"
+                    f"- संभावित विक्रय मूल्य: {_fmt_money(retail_val, currency)}\n"
+                    f"- वर्तमान स्टॉक पर अनुमानित मार्जिन: {_fmt_money(margin, currency)}{note}"
+                )
+            else:
+                note = (
+                    f"\nNote: {missing_cost} in-stock SKU(s) have a 0.00 purchase price, so cost valuation only reflects priced SKUs."
+                    if missing_cost > 0
+                    else ""
+                )
+                answer = (
+                    f"Current Inventory Valuation ({len(products)} active SKUs, {total_units} total units):\n"
+                    f"- Cost Valuation (at Purchase Price): {_fmt_money(cost_val, currency)}\n"
+                    f"- Potential Retail Valuation (at Selling Price): {_fmt_money(retail_val, currency)}\n"
+                    f"- Projected Margin on Current Stock: {_fmt_money(margin, currency)}{note}"
+                )
+        basis = (
+            [
+                {"label": "लागत मूल्य", "value": _fmt_money(cost_val, currency)},
+                {"label": "विक्रय मूल्य", "value": _fmt_money(retail_val, currency)},
+                {"label": "कुल यूनिट", "value": str(total_units)},
+            ]
+            if lang == "hi"
+            else [
+                {"label": "Cost Value", "value": _fmt_money(cost_val, currency)},
+                {"label": "Retail Value", "value": _fmt_money(retail_val, currency)},
+                {"label": "Units in Stock", "value": str(total_units)},
+            ]
+        )
         return {
             "intent": intent,
             "answer": answer,
@@ -562,11 +814,7 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
                 "retail_valuation": float(retail_val),
                 "projected_margin": float(margin),
             },
-            "basis": [
-                {"label": "Cost Value", "value": _fmt_money(cost_val, currency)},
-                {"label": "Retail Value", "value": _fmt_money(retail_val, currency)},
-                {"label": "Units in Stock", "value": str(total_units)},
-            ],
+            "basis": basis,
         }
 
     if intent == "customer_balances":
@@ -579,14 +827,37 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
         with_due.sort(key=lambda x: x["due"], reverse=True)
         total_due = sum((x["due"] for x in with_due), Decimal("0.00")).quantize(Decimal("0.01"))
         if not customers:
-            answer = "No customers are registered in this workspace yet."
+            answer = (
+                "इस व्यवसाय में अभी कोई ग्राहक दर्ज नहीं है।"
+                if lang == "hi"
+                else "No customers are registered in this workspace yet."
+            )
         elif not with_due:
-            answer = f"All {len(customers)} registered customer(s) have zero outstanding balance ({_fmt_money(0, currency)})."
+            answer = (
+                f"सभी {len(customers)} पंजीकृत ग्राहकों का बकाया शून्य ({_fmt_money(0, currency)}) है।"
+                if lang == "hi"
+                else f"All {len(customers)} registered customer(s) have zero outstanding balance ({_fmt_money(0, currency)})."
+            )
         else:
-            lines = [f"Customer Outstanding Balances / Udhaar ({len(with_due)} customer(s), Total {_fmt_money(total_due, currency)}):"]
+            if lang == "hi":
+                lines = [f"ग्राहकों का बकाया / उधार ({len(with_due)} ग्राहक, कुल {_fmt_money(total_due, currency)}):"]
+            else:
+                lines = [f"Customer Outstanding Balances / Udhaar ({len(with_due)} customer(s), Total {_fmt_money(total_due, currency)}):"]
             for c in with_due[:8]:
                 lines.append(f"- {c['name']} ({c['phone']}): {_fmt_money(c['due'], currency)}")
             answer = "\n".join(lines)
+
+        basis = (
+            [
+                {"label": "कुल बकाया", "value": _fmt_money(total_due, currency)},
+                {"label": "बकाया ग्राहक", "value": str(len(with_due))},
+            ]
+            if lang == "hi"
+            else [
+                {"label": "Total Receivable", "value": _fmt_money(total_due, currency)},
+                {"label": "Customers w/ Due", "value": str(len(with_due))},
+            ]
+        )
         return {
             "intent": intent,
             "answer": answer,
@@ -596,10 +867,7 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
                 "total_receivable": float(total_due),
                 "top_due": [{"name": c["name"], "due": float(c["due"])} for c in with_due[:8]],
             },
-            "basis": [
-                {"label": "Total Receivable", "value": _fmt_money(total_due, currency)},
-                {"label": "Customers w/ Due", "value": str(len(with_due))},
-            ],
+            "basis": basis,
         }
 
     if intent == "supplier_payables":
@@ -612,14 +880,37 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
         with_due.sort(key=lambda x: x["due"], reverse=True)
         total_payable = sum((x["due"] for x in with_due), Decimal("0.00")).quantize(Decimal("0.01"))
         if not suppliers:
-            answer = "No suppliers are registered in this workspace yet."
+            answer = (
+                "इस व्यवसाय में अभी कोई सप्लायर दर्ज नहीं है।"
+                if lang == "hi"
+                else "No suppliers are registered in this workspace yet."
+            )
         elif not with_due:
-            answer = f"All {len(suppliers)} registered supplier(s) are settled ({_fmt_money(0, currency)} pending)."
+            answer = (
+                f"सभी {len(suppliers)} सप्लायर का भुगतान पूरा है ({_fmt_money(0, currency)} बकाया)।"
+                if lang == "hi"
+                else f"All {len(suppliers)} registered supplier(s) are settled ({_fmt_money(0, currency)} pending)."
+            )
         else:
-            lines = [f"Pending Supplier Payments ({len(with_due)} supplier(s), Total {_fmt_money(total_payable, currency)}):"]
+            if lang == "hi":
+                lines = [f"सप्लायर को देय बकाया भुगतान ({len(with_due)} सप्लायर, कुल {_fmt_money(total_payable, currency)}):"]
+            else:
+                lines = [f"Pending Supplier Payments ({len(with_due)} supplier(s), Total {_fmt_money(total_payable, currency)}):"]
             for s in with_due[:8]:
                 lines.append(f"- {s['name']} ({s['phone']}): {_fmt_money(s['due'], currency)}")
             answer = "\n".join(lines)
+
+        basis = (
+            [
+                {"label": "कुल देय राशि", "value": _fmt_money(total_payable, currency)},
+                {"label": "देय सप्लायर", "value": str(len(with_due))},
+            ]
+            if lang == "hi"
+            else [
+                {"label": "Total Payable", "value": _fmt_money(total_payable, currency)},
+                {"label": "Suppliers w/ Due", "value": str(len(with_due))},
+            ]
+        )
         return {
             "intent": intent,
             "answer": answer,
@@ -629,26 +920,47 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
                 "total_payable": float(total_payable),
                 "top_payables": [{"name": s["name"], "due": float(s["due"])} for s in with_due[:8]],
             },
-            "basis": [
-                {"label": "Total Payable", "value": _fmt_money(total_payable, currency)},
-                {"label": "Suppliers w/ Due", "value": str(len(with_due))},
-            ],
+            "basis": basis,
         }
 
     if intent == "expense_summary":
         period = params.get("period", "monthly")
         exp = get_expense_summary(org_id, period=period)
         if exp["count"] == 0:
-            answer = f"No expenses recorded for {exp['period_label']} ({_fmt_money(0, currency)})."
+            answer = (
+                f"{exp['period_label']} के लिए कोई खर्च दर्ज नहीं है ({_fmt_money(0, currency)})।"
+                if lang == "hi"
+                else f"No expenses recorded for {exp['period_label']} ({_fmt_money(0, currency)})."
+            )
         else:
             cats = ", ".join(
                 f"{c['name']}: {_fmt_money(c['total'], currency)}" for c in exp["by_category"][:5]
             )
-            answer = (
-                f"{exp['period_label']}:\n"
-                f"- Total Expenses: {_fmt_money(exp['total_amount'], currency)} across {exp['count']} entry/entries\n"
-                f"- Top Categories: {cats}"
-            )
+            if lang == "hi":
+                answer = (
+                    f"{exp['period_label']}:\n"
+                    f"- कुल खर्च: {_fmt_money(exp['total_amount'], currency)} ({exp['count']} प्रविष्टियाँ)\n"
+                    f"- मुख्य श्रेणियाँ: {cats}"
+                )
+            else:
+                answer = (
+                    f"{exp['period_label']}:\n"
+                    f"- Total Expenses: {_fmt_money(exp['total_amount'], currency)} across {exp['count']} entry/entries\n"
+                    f"- Top Categories: {cats}"
+                )
+        basis = (
+            [
+                {"label": "अवधि", "value": exp["period_label"]},
+                {"label": "कुल खर्च", "value": _fmt_money(exp["total_amount"], currency)},
+                {"label": "प्रविष्टियाँ", "value": str(exp["count"])},
+            ]
+            if lang == "hi"
+            else [
+                {"label": "Period", "value": exp["period_label"]},
+                {"label": "Total Expenses", "value": _fmt_money(exp["total_amount"], currency)},
+                {"label": "Entries", "value": str(exp["count"])},
+            ]
+        )
         return {
             "intent": intent,
             "answer": answer,
@@ -661,11 +973,7 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
                     for c in exp["by_category"][:6]
                 ],
             },
-            "basis": [
-                {"label": "Period", "value": exp["period_label"]},
-                {"label": "Total Expenses", "value": _fmt_money(exp["total_amount"], currency)},
-                {"label": "Entries", "value": str(exp["count"])},
-            ],
+            "basis": basis,
         }
 
     if intent == "purchase_summary":
@@ -679,12 +987,30 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
         received = [p for p in purchases if p.status == "RECEIVED"]
         ordered = [p for p in purchases if p.status == "ORDERED"]
         unpaid_total = sum((Decimal(p.due_amount or 0) for p in received), Decimal("0.00")).quantize(Decimal("0.01"))
-        answer = (
-            f"Purchase Summary ({report['period_label']}):\n"
-            f"- Received POs: {len(received)} | Pending Ordered POs: {len(ordered)}\n"
-            f"- Net Received Purchase Cost: {_fmt_money(report['total_purchases'], currency)}\n"
-            f"- Outstanding Due on Received POs in Period: {_fmt_money(unpaid_total, currency)}"
-        )
+        if lang == "hi":
+            answer = (
+                f"खरीद सारांश ({report['period_label']}):\n"
+                f"- प्राप्त ऑर्डर (Received POs): {len(received)} | लंबित ऑर्डर: {len(ordered)}\n"
+                f"- कुल प्राप्त खरीद लागत: {_fmt_money(report['total_purchases'], currency)}\n"
+                f"- इस अवधि के प्राप्त POs पर बकाया राशि: {_fmt_money(unpaid_total, currency)}"
+            )
+            basis = [
+                {"label": "प्राप्त PO", "value": str(len(received))},
+                {"label": "लंबित PO", "value": str(len(ordered))},
+                {"label": "शुद्ध खरीद", "value": _fmt_money(report["total_purchases"], currency)},
+            ]
+        else:
+            answer = (
+                f"Purchase Summary ({report['period_label']}):\n"
+                f"- Received POs: {len(received)} | Pending Ordered POs: {len(ordered)}\n"
+                f"- Net Received Purchase Cost: {_fmt_money(report['total_purchases'], currency)}\n"
+                f"- Outstanding Due on Received POs in Period: {_fmt_money(unpaid_total, currency)}"
+            )
+            basis = [
+                {"label": "Received POs", "value": str(len(received))},
+                {"label": "Ordered POs", "value": str(len(ordered))},
+                {"label": "Net Purchases", "value": _fmt_money(report["total_purchases"], currency)},
+            ]
         return {
             "intent": intent,
             "answer": answer,
@@ -694,32 +1020,61 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
                 "total_purchases": float(report["total_purchases"]),
                 "unpaid_period_due": float(unpaid_total),
             },
-            "basis": [
-                {"label": "Received POs", "value": str(len(received))},
-                {"label": "Ordered POs", "value": str(len(ordered))},
-                {"label": "Net Purchases", "value": _fmt_money(report["total_purchases"], currency)},
-            ],
+            "basis": basis,
         }
 
     if intent == "reorder_suggestions":
         bundle = get_ai_intelligence_bundle(org_id, horizon_days=15)
         cands = bundle["reorder_candidates"]
         if bundle["total_active_products"] == 0:
-            answer = "Your catalog has no active products to evaluate for reordering."
+            answer = (
+                "रीऑर्डर जांचने के लिए आपके कैटलॉग में कोई सक्रिय उत्पाद नहीं है।"
+                if lang == "hi"
+                else "Your catalog has no active products to evaluate for reordering."
+            )
         elif not cands:
-            answer = "No products currently need immediate replenishment based on current stock, incoming POs, lead times, and safety stock."
+            answer = (
+                "वर्तमान स्टॉक, आने वाले ऑर्डर और सुरक्षा स्टॉक के आधार पर अभी किसी उत्पाद को तुरंत रीऑर्डर करने की आवश्यकता नहीं है।"
+                if lang == "hi"
+                else "No products currently need immediate replenishment based on current stock, incoming POs, lead times, and safety stock."
+            )
         else:
-            lines = [
-                f"Smart Reorder Suggestions ({len(cands)} product(s) flagged; human review required before ordering):"
-            ]
-            for item in cands[:8]:
-                days_txt = f"{item['days_remaining']:.1f}d left" if item["days_remaining"] is not None else "0 stock"
-                rec_date = item["recommended_date"].strftime("%Y-%m-%d") if item["recommended_date"] else "Now"
-                lines.append(
-                    f"- [{item['risk_level']}] {item['name']} ({item['sku']}): Stock {item['current_stock']} | "
-                    f"Avg {item['avg_daily_demand']:.2f}/day ({days_txt}) | Suggest +{item['suggested_qty']} by {rec_date}"
-                )
+            if lang == "hi":
+                lines = [
+                    f"स्मार्ट रीऑर्डर सुझाव ({len(cands)} उत्पाद चिह्नित; ऑर्डर करने से पहले समीक्षा आवश्यक):"
+                ]
+                for item in cands[:8]:
+                    days_txt = f"{item['days_remaining']:.1f} दिन शेष" if item["days_remaining"] is not None else "0 स्टॉक"
+                    rec_date = item["recommended_date"].strftime("%Y-%m-%d") if item["recommended_date"] else "अभी"
+                    lines.append(
+                        f"- [{item['risk_level']}] {item['name']} ({item['sku']}): स्टॉक {item['current_stock']} | "
+                        f"औसत मांग {item['avg_daily_demand']:.2f}/दिन ({days_txt}) | सुझाव +{item['suggested_qty']} ({rec_date} तक)"
+                    )
+            else:
+                lines = [
+                    f"Smart Reorder Suggestions ({len(cands)} product(s) flagged; human review required before ordering):"
+                ]
+                for item in cands[:8]:
+                    days_txt = f"{item['days_remaining']:.1f}d left" if item["days_remaining"] is not None else "0 stock"
+                    rec_date = item["recommended_date"].strftime("%Y-%m-%d") if item["recommended_date"] else "Now"
+                    lines.append(
+                        f"- [{item['risk_level']}] {item['name']} ({item['sku']}): Stock {item['current_stock']} | "
+                        f"Avg {item['avg_daily_demand']:.2f}/day ({days_txt}) | Suggest +{item['suggested_qty']} by {rec_date}"
+                    )
             answer = "\n".join(lines)
+        basis = (
+            [
+                {"label": "रीऑर्डर उत्पाद", "value": str(len(cands))},
+                {"label": "जोखिम वाले SKU", "value": str(bundle["health"]["at_risk_count"])},
+                {"label": "स्वास्थ्य स्कोर", "value": f"{bundle['health']['score']}/100"},
+            ]
+            if lang == "hi"
+            else [
+                {"label": "Reorder Candidates", "value": str(len(cands))},
+                {"label": "At-Risk SKUs", "value": str(bundle["health"]["at_risk_count"])},
+                {"label": "Health Score", "value": f"{bundle['health']['score']}/100"},
+            ]
+        )
         return {
             "intent": intent,
             "answer": answer,
@@ -739,11 +1094,7 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
                     for i in cands[:8]
                 ],
             },
-            "basis": [
-                {"label": "Reorder Candidates", "value": str(len(cands))},
-                {"label": "At-Risk SKUs", "value": str(bundle["health"]["at_risk_count"])},
-                {"label": "Health Score", "value": f"{bundle['health']['score']}/100"},
-            ],
+            "basis": basis,
         }
 
     if intent == "product_lookup":
@@ -752,7 +1103,11 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
         if not prod:
             return {
                 "intent": "unsupported_query",
-                "answer": "I could not find that product in your organization's active catalog.",
+                "answer": (
+                    "यह उत्पाद आपके संगठन के सक्रिय कैटलॉग में नहीं मिला।"
+                    if lang == "hi"
+                    else "I could not find that product in your organization's active catalog."
+                ),
                 "facts": {},
                 "basis": [],
             }
@@ -767,13 +1122,32 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
         )
         fc_15 = pf["forecast_selected"] if pf else 0
         sold_30_units = pf["sold_30d"] if pf else 0
-        answer = (
-            f"Product Analysis — {prod.name} ({prod.sku}):\n"
-            f"- Stock on Hand: {prod.quantity} {prod.unit} (Min level: {prod.min_stock_level}, Status: {prod.stock_status})\n"
-            f"- Purchase / Selling Price: {_fmt_money(prod.purchase_price, currency)} / {_fmt_money(prod.selling_price, currency)}\n"
-            f"- Last 30 Days Sales: {int(sold_30_units)} units ({_fmt_money(sold_30_rev or 0, currency)} gross item sales)\n"
-            f"- 15-Day Predicted Demand: {fc_15:.1f} units (Confidence: {pf['confidence'] if pf else 'Insufficient Data'})"
-        )
+        if lang == "hi":
+            answer = (
+                f"उत्पाद विश्लेषण — {prod.name} ({prod.sku}):\n"
+                f"- उपलब्ध स्टॉक: {prod.quantity} {prod.unit} (न्यूनतम स्तर: {prod.min_stock_level}, स्थिति: {prod.stock_status})\n"
+                f"- खरीद / विक्रय मूल्य: {_fmt_money(prod.purchase_price, currency)} / {_fmt_money(prod.selling_price, currency)}\n"
+                f"- पिछले 30 दिनों की बिक्री: {int(sold_30_units)} यूनिट ({_fmt_money(sold_30_rev or 0, currency)})\n"
+                f"- अगले 15 दिनों की अनुमानित मांग: {fc_15:.1f} यूनिट"
+            )
+            basis = [
+                {"label": "स्टॉक", "value": f"{prod.quantity} {prod.unit}"},
+                {"label": "30 दिन बिक्री", "value": f"{int(sold_30_units)} यूनिट"},
+                {"label": "15 दिन अनुमान", "value": f"{fc_15:.1f} यूनिट"},
+            ]
+        else:
+            answer = (
+                f"Product Analysis — {prod.name} ({prod.sku}):\n"
+                f"- Stock on Hand: {prod.quantity} {prod.unit} (Min level: {prod.min_stock_level}, Status: {prod.stock_status})\n"
+                f"- Purchase / Selling Price: {_fmt_money(prod.purchase_price, currency)} / {_fmt_money(prod.selling_price, currency)}\n"
+                f"- Last 30 Days Sales: {int(sold_30_units)} units ({_fmt_money(sold_30_rev or 0, currency)} gross item sales)\n"
+                f"- 15-Day Predicted Demand: {fc_15:.1f} units (Confidence: {pf['confidence'] if pf else 'Insufficient Data'})"
+            )
+            basis = [
+                {"label": "Stock", "value": f"{prod.quantity} {prod.unit}"},
+                {"label": "30d Sold", "value": f"{int(sold_30_units)} units"},
+                {"label": "15d Forecast", "value": f"{fc_15:.1f} units"},
+            ]
         return {
             "intent": intent,
             "answer": answer,
@@ -785,11 +1159,7 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
                 "sold_30d_revenue": float(sold_30_rev or 0),
                 "forecast_15d": fc_15,
             },
-            "basis": [
-                {"label": "Stock", "value": f"{prod.quantity} {prod.unit}"},
-                {"label": "30d Sold", "value": f"{int(sold_30_units)} units"},
-                {"label": "15d Forecast", "value": f"{fc_15:.1f} units"},
-            ],
+            "basis": basis,
         }
 
     if intent == "recommendations":
@@ -802,7 +1172,11 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
             names = ", ".join(f"{r['name']} (+{r['suggested_qty']})" for r in top_r)
             recs.append(
                 {
-                    "title": f"Reorder {len(bundle['reorder_candidates'])} at-risk SKU(s): {names}",
+                    "title": (
+                        f"{len(bundle['reorder_candidates'])} जोखिम वाले उत्पादों को रीऑर्डर करें: {names}"
+                        if lang == "hi"
+                        else f"Reorder {len(bundle['reorder_candidates'])} at-risk SKU(s): {names}"
+                    ),
                     "basis": top_r[0]["reason"],
                 }
             )
@@ -810,7 +1184,11 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
             top_d = insights["decreasing_demand"][0]
             recs.append(
                 {
-                    "title": f"Review pricing or promotions for {top_d['name']} ({top_d['sku']})",
+                    "title": (
+                        f"{top_d['name']} ({top_d['sku']}) की कीमत या प्रमोशन की समीक्षा करें"
+                        if lang == "hi"
+                        else f"Review pricing or promotions for {top_d['name']} ({top_d['sku']})"
+                    ),
                     "basis": top_d["why"],
                 }
             )
@@ -818,7 +1196,11 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
             top_e = insights["excess_inventory"][0]
             recs.append(
                 {
-                    "title": f"Reduce overstock on {top_e['name']} ({top_e['sku']})",
+                    "title": (
+                        f"{top_e['name']} ({top_e['sku']}) पर अतिरिक्त स्टॉक कम करें"
+                        if lang == "hi"
+                        else f"Reduce overstock on {top_e['name']} ({top_e['sku']})"
+                    ),
                     "basis": top_e["why"],
                 }
             )
@@ -826,7 +1208,11 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
             top_dead = insights["dead_stock"][0]
             recs.append(
                 {
-                    "title": f"Clear slow/dead stock on {top_dead['name']} ({top_dead['sku']})",
+                    "title": (
+                        f"{top_dead['name']} ({top_dead['sku']}) का डेड स्टॉक क्लियर करें"
+                        if lang == "hi"
+                        else f"Clear slow/dead stock on {top_dead['name']} ({top_dead['sku']})"
+                    ),
                     "basis": top_dead["why"],
                 }
             )
@@ -839,46 +1225,77 @@ def _build_facts_and_reply(intent: str, params: dict, org_id: int, currency: str
         if prev7["total_revenue"] > 0:
             chg = float(((last7["total_revenue"] - prev7["total_revenue"]) / prev7["total_revenue"]) * Decimal("100"))
             if abs(chg) >= 20:
-                direction = "surge" if chg > 0 else "drop"
-                recs.append(
-                    {
-                        "title": f"Investigate recent {chg:+.1f}% weekly sales {direction}",
-                        "basis": f"Last 7 days revenue was {_fmt_money(last7['total_revenue'], currency)} vs {_fmt_money(prev7['total_revenue'], currency)} in the prior 7 days.",
-                    }
-                )
+                if lang == "hi":
+                    dir_hi = "वृद्धि" if chg > 0 else "गिरावट"
+                    recs.append(
+                        {
+                            "title": f"साप्ताहिक बिक्री में {chg:+.1f}% की {dir_hi} की जांच करें",
+                            "basis": f"पिछले 7 दिन का राजस्व {_fmt_money(last7['total_revenue'], currency)} बनाम उससे पहले 7 दिन {_fmt_money(prev7['total_revenue'], currency)} था।",
+                        }
+                    )
+                else:
+                    direction = "surge" if chg > 0 else "drop"
+                    recs.append(
+                        {
+                            "title": f"Investigate recent {chg:+.1f}% weekly sales {direction}",
+                            "basis": f"Last 7 days revenue was {_fmt_money(last7['total_revenue'], currency)} vs {_fmt_money(prev7['total_revenue'], currency)} in the prior 7 days.",
+                        }
+                    )
 
         if not recs:
             answer = (
-                "No urgent inventory or sales anomalies were detected right now. "
-                "Continue recording daily sales, purchase costs, and operating expenses so SmartStock can surface actionable recommendations."
+                "अभी कोई तत्काल इन्वेंटरी या बिक्री समस्या नहीं मिली है। बेहतर सुझावों के लिए दैनिक बिक्री, खरीद और खर्च दर्ज करते रहें।"
+                if lang == "hi"
+                else (
+                    "No urgent inventory or sales anomalies were detected right now. "
+                    "Continue recording daily sales, purchase costs, and operating expenses so SmartStock can surface actionable recommendations."
+                )
             )
         else:
-            lines = ["Data-Backed Business Recommendations:"]
+            header = "डेटा-आधारित व्यावसायिक सुझाव:" if lang == "hi" else "Data-Backed Business Recommendations:"
+            basis_lbl = "आधार" if lang == "hi" else "Basis"
+            lines = [header]
             for idx, r in enumerate(recs[:6], start=1):
-                lines.append(f"{idx}. {r['title']}\n   Basis: {r['basis']}")
+                lines.append(f"{idx}. {r['title']}\n   {basis_lbl}: {r['basis']}")
             answer = "\n".join(lines)
 
+        basis = (
+            [
+                {"label": "स्वास्थ्य स्कोर", "value": f"{bundle['health']['score']}/100"},
+                {"label": "कुल सुझाव", "value": str(len(recs))},
+            ]
+            if lang == "hi"
+            else [
+                {"label": "Health Score", "value": f"{bundle['health']['score']}/100"},
+                {"label": "Insights Generated", "value": str(len(recs))},
+            ]
+        )
         return {
             "intent": intent,
             "answer": answer,
             "facts": {"recommendations": recs[:6]},
-            "basis": [
-                {"label": "Health Score", "value": f"{bundle['health']['score']}/100"},
-                {"label": "Insights Generated", "value": str(len(recs))},
-            ],
+            "basis": basis,
         }
 
     # Unsupported / out-of-scope / SQL probe
     if params.get("reason") == "sql_disallowed":
         answer = (
-            "For security, SmartStock Assistant never accepts or runs custom SQL queries. "
-            "Ask a plain-English business question about your sales, profit, stock alerts, reorders, expenses, or balances."
+            "सुरक्षा के कारण SmartStock Assistant कभी भी कस्टम SQL क्वेरी स्वीकार या निष्पादित नहीं करता है। कृपया अपने व्यवसाय से जुड़ा सामान्य प्रश्न पूछें।"
+            if lang == "hi"
+            else (
+                "For security, SmartStock Assistant never accepts or runs custom SQL queries. "
+                "Ask a plain-English business question about your sales, profit, stock alerts, reorders, expenses, or balances."
+            )
         )
     else:
         answer = (
-            "I can answer questions strictly from your organization's SmartStock business data—such as monthly sales, "
-            "month-over-month comparisons, top-selling or low-demand products, stockouts, reorder suggestions, inventory valuation, "
-            "gross/net profit, expenses, customer receivables, and pending supplier payments. Try one of the suggested questions below."
+            "मैं केवल आपके SmartStock व्यवसाय डेटा से जुड़े सवालों के उत्तर दे सकता हूँ—जैसे मासिक बिक्री, कम स्टॉक, रीऑर्डर सुझाव, सकल/शुद्ध लाभ, ग्राहक उधार और सप्लायर भुगतान।"
+            if lang == "hi"
+            else (
+                "I can answer questions strictly from your organization's SmartStock business data—such as monthly sales, "
+                "month-over-month comparisons, top-selling or low-demand products, stockouts, reorder suggestions, inventory valuation, "
+                "gross/net profit, expenses, customer receivables, and pending supplier payments. Try one of the suggested questions below."
+            )
         )
     return {"intent": "unsupported_query", "answer": answer, "facts": {}, "basis": []}
 
@@ -888,25 +1305,41 @@ def _call_external_llm(
     question: str,
     structured_result: dict,
     history_messages: list[AssistantMessage],
+    language: str = "en",
 ) -> tuple[str | None, str | None]:
     """
     Optional external LLM phrasing strictly grounded on backend-computed `structured_result`.
-    Returns (response_text, error_message). Never fabricates missing data.
+    Enforces strict single-language response rules ('en' or 'hi').
     """
     if not provider_status.get("configured"):
         return None, None
 
+    lang = normalize_language(language)
     provider = provider_status["provider"]
     model = provider_status["model"]
     base_url = provider_status["base_url"]
     timeout = float(provider_status["timeout_seconds"])
 
+    language_rule = (
+        "LANGUAGE ENFORCEMENT: Respond STRICTLY in Hindi (Devanagari script) ONLY. "
+        "Even if the user asks in English or any other language, reply ONLY in Hindi. "
+        "Do NOT switch languages mid-reply. Business data, product names, SKUs, invoice numbers, and technical terms may keep their original names."
+        if lang == "hi"
+        else (
+            "LANGUAGE ENFORCEMENT: Respond STRICTLY in English ONLY. "
+            "Even if the user asks in Hindi or any other language, reply ONLY in English. "
+            "Do NOT switch languages mid-reply. Business data, product names, SKUs, and technical terms may keep their original names."
+        )
+    )
+
     system_prompt = (
-        "You are SmartStock AI Business Assistant. Answer concisely and accurately using ONLY the verified JSON business data provided below. "
-        "Never invent numbers, products, or profit figures. Explicitly state any data limitations or missing costs mentioned in the verified summary."
+        f"You are SmartStock AI Business Assistant. {language_rule} "
+        "Answer concisely and accurately using ONLY the verified JSON business data provided below. "
+        "Never invent numbers, products, or profit figures. Explicitly state any data limitations mentioned in the verified summary."
     )
     grounded_context = json.dumps(
         {
+            "response_language": lang,
             "intent": structured_result["intent"],
             "verified_summary": structured_result["answer"],
             "verified_facts": structured_result["facts"],
@@ -946,7 +1379,12 @@ def _call_external_llm(
                 data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
             )
             if not text:
-                return None, "External AI provider returned an empty response."
+                err_txt = (
+                    "बाहरी AI प्रदाता से कोई उत्तर नहीं मिला। सत्यापित स्थानीय डेटा दिखाया जा रहा है।"
+                    if lang == "hi"
+                    else "External AI provider returned an empty response."
+                )
+                return None, err_txt
             return text, None
 
         if provider == "gemini":
@@ -979,12 +1417,27 @@ def _call_external_llm(
             )
             text = "".join(p.get("text", "") for p in parts).strip()
             if not text:
-                return None, "Gemini provider returned an empty response."
+                err_txt = (
+                    "Gemini प्रदाता से कोई उत्तर नहीं मिला। सत्यापित स्थानीय डेटा दिखाया जा रहा है।"
+                    if lang == "hi"
+                    else "Gemini provider returned an empty response."
+                )
+                return None, err_txt
             return text, None
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, json.JSONDecodeError, ValueError) as exc:
-        return None, f"External AI provider unavailable ({exc.__class__.__name__}). Showing verified local analytics."
+        err_txt = (
+            f"बाहरी AI प्रदाता उपलब्ध नहीं है ({exc.__class__.__name__})। सत्यापित स्थानीय डेटा दिखाया जा रहा है।"
+            if lang == "hi"
+            else f"External AI provider unavailable ({exc.__class__.__name__}). Showing verified local analytics."
+        )
+        return None, err_txt
     except Exception as exc:
-        return None, f"External AI provider error ({exc.__class__.__name__}). Showing verified local analytics."
+        err_txt = (
+            f"बाहरी AI प्रदाता त्रुटि ({exc.__class__.__name__})। सत्यापित स्थानीय डेटा दिखाया जा रहा है।"
+            if lang == "hi"
+            else f"External AI provider error ({exc.__class__.__name__}). Showing verified local analytics."
+        )
+        return None, err_txt
 
     return None, None
 
@@ -1008,7 +1461,7 @@ def get_or_create_conversation(org_id: int, user_id: int, conversation_id: int |
     conv = AssistantConversation(
         organization_id=org_id,
         user_id=user_id,
-        title="Business Assistant",
+        title="SmartStock AI Assistant",
     )
     db.session.add(conv)
     db.session.commit()
@@ -1029,7 +1482,7 @@ def create_conversation(org_id: int, user_id: int, title: str = "New Business Ch
 def clear_conversation_messages(org_id: int, user_id: int, conversation_id: int) -> AssistantConversation:
     conv = get_or_create_conversation(org_id, user_id, conversation_id=conversation_id)
     AssistantMessage.query.filter_by(conversation_id=conv.id, organization_id=org_id).delete()
-    conv.title = "New Business Chat"
+    conv.title = "SmartStock AI Assistant"
     conv.updated_at = utc_now()
     db.session.commit()
     return conv
@@ -1101,13 +1554,19 @@ def process_assistant_message(
     role: str,
     prompt: str,
     conversation_id: int | None = None,
+    language: str | None = None,
 ) -> dict:
-    """Validate input, enforce per-intent RBAC, run safe analytics, optionally format via LLM, and persist."""
+    """Validate input & language, enforce per-intent RBAC, run safe analytics, and persist turn."""
     clean_prompt = (prompt or "").strip()
     if not clean_prompt:
         raise ValueError("Please enter a question for the AI Business Assistant.")
     if len(clean_prompt) > MAX_PROMPT_LENGTH:
         raise ValueError(f"Question must be {MAX_PROMPT_LENGTH} characters or fewer.")
+
+    if language is not None and str(language).strip():
+        active_lang = set_user_assistant_language(user_id, str(language))
+    else:
+        active_lang = get_user_assistant_language(user_id)
 
     conv = get_or_create_conversation(org_id, user_id, conversation_id=conversation_id)
     store = get_store_settings(user_id=user_id, org_id=org_id)
@@ -1115,7 +1574,7 @@ def process_assistant_message(
 
     intent, params = classify_intent(clean_prompt, org_id)
     required_perm = INTENT_REQUIRED_PERMISSION.get(intent, "assistant.use")
-    provider_status = get_ai_provider_status()
+    provider_status = get_ai_provider_status(active_lang)
 
     prior_messages_desc = (
         AssistantMessage.query.filter_by(conversation_id=conv.id, organization_id=org_id)
@@ -1127,18 +1586,24 @@ def process_assistant_message(
 
     if not has_permission(required_perm, role=role):
         authorized = False
-        reply_text = (
-            f"Access restricted: your current organization role ({role}) does not include the '{required_perm}' permission "
-            f"required to inspect '{intent.replace('_', ' ')}' business data."
-        )
-        basis = [{"label": "Access Control", "value": f"Requires {required_perm}"}]
+        if active_lang == "hi":
+            reply_text = (
+                f"अनुमति प्रतिबंधित: आपकी वर्तमान भूमिका ({role}) के पास '{intent.replace('_', ' ')}' डेटा देखने की अनुमति ('{required_perm}') नहीं है।"
+            )
+            basis = [{"label": "पहुँच नियंत्रण", "value": f"आवश्यक: {required_perm}"}]
+        else:
+            reply_text = (
+                f"Access restricted: your current organization role ({role}) does not include the '{required_perm}' permission "
+                f"required to inspect '{intent.replace('_', ' ')}' business data."
+            )
+            basis = [{"label": "Access Control", "value": f"Requires {required_perm}"}]
         provider_used = "rbac-guard"
         provider_notice = ""
     else:
         authorized = True
-        structured = _build_facts_and_reply(intent, params, org_id, currency)
+        structured = _build_facts_and_reply(intent, params, org_id, currency, language=active_lang)
         llm_text, llm_error = _call_external_llm(
-            provider_status, clean_prompt, structured, prior_messages
+            provider_status, clean_prompt, structured, prior_messages, language=active_lang
         )
         if llm_text:
             reply_text = llm_text
@@ -1169,7 +1634,7 @@ def process_assistant_message(
         provider_used=provider_used,
         data_basis_json=json.dumps(basis, ensure_ascii=False),
     )
-    if conv.title in {"Business Assistant", "New Business Chat"}:
+    if conv.title in {"Business Assistant", "New Business Chat", "SmartStock AI Assistant"}:
         conv.title = clean_prompt[:75] + ("..." if len(clean_prompt) > 75 else "")
     conv.updated_at = utc_now()
     db.session.add(user_msg)
@@ -1179,6 +1644,7 @@ def process_assistant_message(
     return {
         "success": True,
         "authorized": authorized,
+        "language": active_lang,
         "intent": intent,
         "provider_status": provider_status,
         "provider_used": provider_used,

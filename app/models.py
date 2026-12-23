@@ -46,6 +46,12 @@ class User(UserMixin, db.Model):
         default=lambda: uuid.uuid4().hex,
         server_default="legacy-v1",
     )
+    assistant_language = db.Column(
+        db.String(8),
+        nullable=False,
+        default="en",
+        server_default="en",
+    )
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
     updated_at = db.Column(db.DateTime, nullable=False, default=utc_now, onupdate=utc_now)
 
