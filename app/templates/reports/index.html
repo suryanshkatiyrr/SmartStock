@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+{% block title %}Reports & Analytics{% endblock %}
+{% block page_title %}Reports{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Reports &amp; Business Analytics</h2>
+    <p class="page-header-subtitle">{{ report.period_label }} &middot; Export ready-to-share CSV and Excel workbooks.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('reports.export_csv', period=report.period, start_date=start_date, end_date=end_date) }}"
+       class="btn btn-soft">
+      <i class="bi bi-filetype-csv me-1"></i>Export CSV
+    </a>
+    <a href="{{ url_for('reports.export_excel', period=report.period, start_date=start_date, end_date=end_date) }}"
+       class="btn btn-primary">
+      <i class="bi bi-file-earmark-excel me-1"></i>Export Excel
+    </a>
+  </div>
+</div>
+
+<!-- Quick Period Pills + Custom Date Bar -->
+<div class="saas-card mb-4">
+  <div class="saas-card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+      <div class="filter-pill-group">
+        <a href="{{ url_for('reports.index', period='daily') }}" class="filter-pill {% if report.period == 'daily' %}active{% endif %}">Daily</a>
+        <a href="{{ url_for('reports.index', period='weekly') }}" class="filter-pill {% if report.period == 'weekly' %}active{% endif %}">Weekly</a>
+        <a href="{{ url_for('reports.index', period='monthly') }}" class="filter-pill {% if report.period == 'monthly' %}active{% endif %}">Monthly</a>
+        <a href="{{ url_for('reports.index', period='all') }}" class="filter-pill {% if report.period == 'all' %}active{% endif %}">All Time</a>
+      </div>
+
+      <form method="GET" action="{{ url_for('reports.index') }}" class="d-flex flex-wrap align-items-end gap-2">
+        <div>
+          <label class="form-label small mb-1">Period / Custom Range</label>
+          <select name="period" id="reportPeriodSelect" class="form-select form-select-sm">
+            <option value="daily" {% if report.period == 'daily' %}selected{% endif %}>Daily (Today)</option>
+            <option value="weekly" {% if report.period == 'weekly' %}selected{% endif %}>Weekly (Last 7 Days)</option>
+            <option value="monthly" {% if report.period == 'monthly' %}selected{% endif %}>Monthly (Current Month)</option>
+            <option value="all" {% if report.period == 'all' %}selected{% endif %}>All Time</option>
+            <option value="custom" {% if report.period == 'custom' %}selected{% endif %}>Custom Date Range</option>
+          </select>
+        </div>
+
+        <div class="custom-date-group {% if report.period != 'custom' %}d-none{% endif %}">
+          <label class="form-label small mb-1">Start Date</label>
+          <input type="date" name="start_date" value="{{ start_date }}" class="form-control form-control-sm">
+        </div>
+        <div class="custom-date-group {% if report.period != 'custom' %}d-none{% endif %}">
+          <label class="form-label small mb-1">End Date</label>
+          <input type="date" name="end_date" value="{{ end_date }}" class="form-control form-control-sm">
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Period KPIs -->
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Period Revenue</div>
+        <div class="kpi-value">{{ currency }}{{ "{:,.2f}".format(report.total_revenue) }}</div>
+        <div class="kpi-sub">{{ report.period_label }}</div>
+      </div>
+      <div class="kpi-icon kpi-icon-blue"><i class="bi bi-graph-up-arrow"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Orders &amp; Avg Value</div>
+        <div class="kpi-value">{{ report.total_orders }}</div>
+        <div class="kpi-sub tabular-nums">Avg Order: <strong>{{ currency }}{{ "{:,.2f}".format(report.avg_order_value) }}</strong></div>
+      </div>
+      <div class="kpi-icon kpi-icon-indigo"><i class="bi bi-receipt"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Est. Gross Profit</div>
+        <div class="kpi-value text-success">{{ currency }}{{ "{:,.2f}".format(report.estimated_profit) }}</div>
+        <div class="kpi-sub tabular-nums">Discounts: {{ currency }}{{ "{:,.2f}".format(report.total_discounts) }}</div>
+      </div>
+      <div class="kpi-icon kpi-icon-emerald"><i class="bi bi-cash-coin"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Inventory Valuation</div>
+        <div class="kpi-value">{{ currency }}{{ "{:,.2f}".format(report.total_cost_valuation) }}</div>
+        <div class="kpi-sub tabular-nums">Retail: <strong>{{ currency }}{{ "{:,.2f}".format(report.total_retail_valuation) }}</strong></div>
+      </div>
+      <div class="kpi-icon kpi-icon-amber"><i class="bi bi-safe"></i></div>
+    </div>
+  </div>
+</div>
+
+<!-- Interactive Charts -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-7">
+    <div class="saas-card h-100">
+      <div class="saas-card-header">
+        <div>
+          <h6 class="fw-bold mb-0">Revenue Trend ({{ report.period|capitalize }})</h6>
+          <small class="text-muted">Daily sales totals within selected window</small>
+        </div>
+      </div>
+      <div class="saas-card-body">
+        <div style="height: 270px;">
+          <canvas id="reportTrendChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="saas-card h-100">
+      <div class="saas-card-header">
+        <div>
+          <h6 class="fw-bold mb-0">Inventory Cost by Category</h6>
+          <small class="text-muted">Potential profit: {{ currency }}{{ "{:,.2f}".format(report.potential_profit) }}</small>
+        </div>
+      </div>
+      <div class="saas-card-body">
+        <div style="height: 270px;">
+          <canvas id="categoryValuationChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Report Tables -->
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="saas-card h-100">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0">Best-Selling Products</h6>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-saas">
+          <thead>
+            <tr>
+              <th>SKU</th>
+              <th>Product</th>
+              <th class="text-end">Units</th>
+              <th class="text-end">Revenue</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% set best_max = (report.best_sellers[0].units_sold if report.best_sellers else 1) %}
+            {% for row in report.best_sellers %}
+              <tr>
+                <td><span class="sku-badge">{{ row.product_sku }}</span></td>
+                <td>
+                  <div class="fw-semibold">{{ row.product_name }}</div>
+                  <div class="mini-progress" style="max-width: 140px;">
+                    <div class="mini-progress-bar" style="width: {{ ((row.units_sold / best_max) * 100)|round|int }}%;"></div>
+                  </div>
+                </td>
+                <td class="text-end fw-semibold tabular-nums">{{ row.units_sold }}</td>
+                <td class="text-end fw-bold text-primary tabular-nums">{{ currency }}{{ "{:,.2f}".format(row.revenue) }}</td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="4" class="text-center py-4 text-muted">No product sales in this period.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="saas-card h-100">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0">Low-Stock &amp; Out-of-Stock Report</h6>
+        <a href="{{ url_for('inventory.index') }}" class="btn btn-sm btn-soft">Restock</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-saas">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th class="text-end">Qty</th>
+              <th class="text-end">Min</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for prod in report.low_stock_products %}
+              <tr>
+                <td>
+                  <div class="fw-semibold">{{ prod.name }}</div>
+                  <span class="sku-badge" style="font-size: 0.7rem;">{{ prod.sku }}</span>
+                </td>
+                <td class="text-end fw-bold tabular-nums">{{ prod.quantity }}</td>
+                <td class="text-end text-muted tabular-nums">{{ prod.min_stock_level }}</td>
+                <td>
+                  {% if prod.stock_status == 'out_of_stock' %}
+                    <span class="status-pill status-out-of-stock">Out of Stock</span>
+                  {% else %}
+                    <span class="status-pill status-low-stock">Low Stock</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="4" class="text-center py-4 text-success">
+                  <i class="bi bi-check-circle me-1"></i>All products are sufficiently stocked.
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.REPORT_DATA = {
+    currency: {{ currency | tojson }},
+    trendLabels: {{ report.chart_labels | tojson }},
+    trendValues: {{ report.chart_values | tojson }},
+    categories: {{ report.category_valuation | tojson }}
+  };
+</script>
+<script src="{{ url_for('static', filename='js/reports.js') }}"></script>
+{% endblock %}

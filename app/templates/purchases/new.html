@@ -1,0 +1,197 @@
+{% extends "base.html" %}
+{% block title %}New Purchase Entry{% endblock %}
+{% block page_title %}New Purchase Entry{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">New Purchase Entry</h2>
+    <p class="page-header-subtitle">Receive supplier stock into inventory with automatic quantity updates and cost audit trail.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('purchases.index') }}" class="btn btn-soft">
+      <i class="bi bi-arrow-left me-1"></i>All Purchases
+    </a>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0"><i class="bi bi-box-arrow-in-down me-1 text-primary"></i>Received Line Items</h6>
+        <button type="button" class="btn btn-sm btn-soft" id="addPoRowBtn">
+          <i class="bi bi-plus-lg me-1"></i>Add Product Row
+        </button>
+      </div>
+      <div class="saas-card-body">
+        <div id="poErrorAlert" class="alert alert-danger saas-alert d-none py-2 small mb-3"></div>
+
+        <form method="POST" action="{{ url_for('purchases.new') }}" id="purchaseEntryForm">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+          <div class="table-responsive mb-3">
+            <table class="table table-saas" id="poItemsTable">
+              <thead>
+                <tr>
+                  <th style="min-width: 240px;">Product</th>
+                  <th style="width: 115px;">Qty</th>
+                  <th style="width: 135px;">Unit Cost ({{ currency }})</th>
+                  <th class="text-end" style="width: 120px;">Subtotal</th>
+                  <th style="width: 48px;"></th>
+                </tr>
+              </thead>
+              <tbody id="poRowsBody">
+                <tr class="po-item-row">
+                  <td>
+                    <select name="product_id[]" class="form-select form-select-sm po-product-select" required>
+                      <option value="">Select product...</option>
+                      {% for p in products %}
+                        <option value="{{ p.id }}"
+                                data-cost="{{ '%.2f'|format(p.purchase_price) }}"
+                                {% if preselect_id == p.id %}selected{% endif %}>
+                          {{ p.sku }} - {{ p.name }} (Stock: {{ p.quantity }})
+                        </option>
+                      {% endfor %}
+                    </select>
+                  </td>
+                  <td>
+                    <input type="number" name="quantity[]" class="form-control form-control-sm po-qty-input tabular-nums" value="1" min="1" required>
+                  </td>
+                  <td>
+                    <input type="number" name="unit_cost[]" class="form-control form-control-sm po-cost-input tabular-nums" value="0.00" min="0" step="0.01" required>
+                  </td>
+                  <td class="text-end fw-semibold tabular-nums po-line-total">{{ currency }}0.00</td>
+                  <td class="text-end">
+                    <button type="button" class="btn btn-sm text-danger p-0 po-remove-row" title="Remove">
+                      <i class="bi bi-x-lg"></i>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="row g-3 pt-3 border-top">
+            <div class="col-md-6">
+              <label class="form-label" for="supplier_name">Supplier Name <span class="text-danger">*</span></label>
+              <input type="text" name="supplier_name" id="supplier_name" class="form-control" placeholder="e.g. Global Tech Wholesale" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="supplier_invoice">Supplier Invoice / Reference #</label>
+              <input type="text" name="supplier_invoice" id="supplier_invoice" class="form-control" placeholder="e.g. SUP-INV-4092">
+            </div>
+            <div class="col-12">
+              <label class="form-label" for="po_notes">Delivery Notes</label>
+              <input type="text" name="notes" id="po_notes" class="form-control" placeholder="Optional shipment or batch memo">
+            </div>
+            <div class="col-12">
+              <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" name="update_cost_price" id="update_cost_price" checked>
+                <label class="form-check-label small fw-semibold" for="update_cost_price">
+                  Update catalog purchase cost price with these unit costs
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+            <a href="{{ url_for('purchases.index') }}" class="btn btn-soft">Cancel</a>
+            <button type="submit" class="btn btn-primary px-4">
+              <i class="bi bi-check2-circle me-1"></i>Receive Stock &amp; Save Purchase
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0">Purchase Summary</h6>
+      </div>
+      <div class="saas-card-body">
+        <div class="d-flex justify-content-between mb-2">
+          <span class="text-muted small">Total Units Receiving</span>
+          <span class="fw-bold tabular-nums" id="poTotalUnits">1</span>
+        </div>
+        <div class="d-flex justify-content-between border-top pt-2 mt-2">
+          <span class="fw-bold">Total Purchase Cost</span>
+          <span class="fw-bold fs-5 text-primary tabular-nums" id="poGrandTotal">{{ currency }}0.00</span>
+        </div>
+        <p class="text-muted small mt-3 mb-0">
+          <i class="bi bi-info-circle me-1"></i>Inventory quantities and Stock Movement History update atomically when saved.
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const currency = {{ currency | tojson }};
+  const body = document.getElementById("poRowsBody");
+  const addBtn = document.getElementById("addPoRowBtn");
+  const totalUnitsEl = document.getElementById("poTotalUnits");
+  const grandTotalEl = document.getElementById("poGrandTotal");
+  const templateRow = body.querySelector(".po-item-row").cloneNode(true);
+
+  function recalc() {
+    let units = 0;
+    let total = 0;
+    body.querySelectorAll(".po-item-row").forEach((row) => {
+      const qty = Math.max(0, parseInt(row.querySelector(".po-qty-input").value || "0", 10) || 0);
+      const cost = Math.max(0, parseFloat(row.querySelector(".po-cost-input").value || "0") || 0);
+      const line = qty * cost;
+      row.querySelector(".po-line-total").textContent = `${currency}${line.toFixed(2)}`;
+      units += qty;
+      total += line;
+    });
+    totalUnitsEl.textContent = units;
+    grandTotalEl.textContent = `${currency}${total.toFixed(2)}`;
+  }
+
+  function wireRow(row) {
+    const sel = row.querySelector(".po-product-select");
+    const costInput = row.querySelector(".po-cost-input");
+    sel.addEventListener("change", () => {
+      const opt = sel.options[sel.selectedIndex];
+      if (opt && opt.dataset.cost) {
+        costInput.value = opt.dataset.cost;
+      }
+      recalc();
+    });
+    row.querySelector(".po-qty-input").addEventListener("input", recalc);
+    costInput.addEventListener("input", recalc);
+    row.querySelector(".po-remove-row").addEventListener("click", () => {
+      if (body.querySelectorAll(".po-item-row").length > 1) {
+        row.remove();
+        recalc();
+      }
+    });
+  }
+
+  body.querySelectorAll(".po-item-row").forEach((row) => {
+    wireRow(row);
+    const sel = row.querySelector(".po-product-select");
+    if (sel.value && sel.options[sel.selectedIndex]?.dataset.cost) {
+      row.querySelector(".po-cost-input").value = sel.options[sel.selectedIndex].dataset.cost;
+    }
+  });
+  recalc();
+
+  addBtn.addEventListener("click", () => {
+    const newRow = templateRow.cloneNode(true);
+    newRow.querySelector(".po-product-select").value = "";
+    newRow.querySelector(".po-qty-input").value = "1";
+    newRow.querySelector(".po-cost-input").value = "0.00";
+    body.appendChild(newRow);
+    wireRow(newRow);
+    recalc();
+  });
+});
+</script>
+{% endblock %}

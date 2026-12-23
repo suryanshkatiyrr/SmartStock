@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block title %}Categories{% endblock %}
+{% block page_title %}Categories{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Product Categories</h2>
+    <p class="page-header-subtitle">Group inventory items for streamlined filtering, POS navigation, and valuation analytics.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('products.index') }}" class="btn btn-soft">
+      <i class="bi bi-box-seam me-1"></i>View Products
+    </a>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-4">
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0"><i class="bi bi-tag me-1 text-primary"></i>Add New Category</h6>
+      </div>
+      <div class="saas-card-body">
+        <form method="POST" action="{{ url_for('categories.index') }}" novalidate>
+          {{ form.hidden_tag() }}
+          <div class="mb-3">
+            {{ form.name.label(class="form-label") }}
+            {{ form.name(class="form-control" ~ (" is-invalid" if form.name.errors else ""), placeholder="e.g. Audio & Headsets") }}
+            {% for err in form.name.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+          </div>
+
+          <div class="mb-3">
+            {{ form.color.label(class="form-label") }}
+            <div class="d-flex align-items-center gap-2 mb-2">
+              <input type="color" name="color" id="color" value="{{ form.color.data or '#2563eb' }}" class="form-control form-control-color">
+              <div class="d-flex gap-1 flex-wrap">
+                {% for hex in ['#2563eb', '#0ea5e9', '#10b981', '#f59e0b', '#6366f1', '#ec4899', '#64748b'] %}
+                  <button type="button" class="color-swatch-btn" style="background-color: {{ hex }};" data-swatch="{{ hex }}" title="{{ hex }}"></button>
+                {% endfor %}
+              </div>
+            </div>
+            <div class="small text-muted">
+              Badge preview:
+              <span id="catBadgePreview" class="badge rounded-pill px-2 py-1 ms-1" style="background-color: #2563eb18; color: #2563eb; border: 1px solid #2563eb33;">
+                Category Preview
+              </span>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            {{ form.description.label(class="form-label") }}
+            {{ form.description(class="form-control", rows="3", placeholder="Brief category description...") }}
+          </div>
+          <button type="submit" class="btn btn-primary w-100">
+            <i class="bi bi-plus-lg me-1"></i>Create Category
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <div>
+          <h6 class="fw-bold mb-0">Categories Directory ({{ categories|length }})</h6>
+          <small class="text-muted">Categories assigned to active products cannot be deleted until reassigned</small>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-saas">
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Description</th>
+              <th class="text-end">Products</th>
+              <th class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for cat in categories %}
+              <tr>
+                <td>
+                  <span class="badge rounded-pill px-2 py-1 fw-semibold" style="background-color: {{ cat.color }}18; color: {{ cat.color }}; border: 1px solid {{ cat.color }}33;">
+                    <span class="rounded-circle d-inline-block me-1" style="width: 8px; height: 8px; background-color: {{ cat.color }};"></span>
+                    {{ cat.name }}
+                  </span>
+                </td>
+                <td class="text-muted small">{{ cat.description or '—' }}</td>
+                <td class="text-end tabular-nums">
+                  <a href="{{ url_for('products.index', category_id=cat.id) }}" class="badge bg-light text-dark border text-decoration-none px-2 py-1">
+                    {{ cat.products.count() }} item{% if cat.products.count() != 1 %}s{% endif %}
+                  </a>
+                </td>
+                <td class="text-end">
+                  <div class="d-inline-flex gap-1">
+                    <a href="{{ url_for('categories.edit', category_id=cat.id) }}" class="btn btn-icon btn-soft" data-bs-toggle="tooltip" title="Edit Category">
+                      <i class="bi bi-pencil"></i>
+                    </a>
+                    <button type="button"
+                            class="btn btn-icon btn-outline-danger"
+                            data-bs-toggle="tooltip"
+                            title="Delete Category"
+                            data-delete-url="{{ url_for('categories.delete', category_id=cat.id) }}"
+                            data-delete-name="{{ cat.name }}">
+                      <i class="bi bi-trash3"></i>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="4" class="empty-state">
+                  <div class="empty-state-icon"><i class="bi bi-tags"></i></div>
+                  <h6 class="fw-bold mb-1">No categories yet</h6>
+                  <p class="text-muted small mb-0">Create your first product category using the form on the left.</p>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const colorInput = document.getElementById("color");
+  const nameInput = document.getElementById("name");
+  const preview = document.getElementById("catBadgePreview");
+
+  function updatePreview() {
+    if (!preview || !colorInput) return;
+    const hex = colorInput.value || "#2563eb";
+    preview.textContent = (nameInput?.value || "").trim() || "Category Preview";
+    preview.style.backgroundColor = `${hex}18`;
+    preview.style.color = hex;
+    preview.style.borderColor = `${hex}33`;
+  }
+
+  document.querySelectorAll("[data-swatch]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      colorInput.value = btn.getAttribute("data-swatch");
+      updatePreview();
+    });
+  });
+
+  colorInput?.addEventListener("input", updatePreview);
+  nameInput?.addEventListener("input", updatePreview);
+  updatePreview();
+});
+</script>
+{% endblock %}

@@ -1,0 +1,340 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Executive Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Executive Dashboard</h2>
+    <p class="page-header-subtitle">Real-time overview of your store's inventory health, sales velocity, and revenue.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('products.create') }}" class="btn btn-soft">
+      <i class="bi bi-box-seam me-1"></i>Add Product
+    </a>
+    <a href="{{ url_for('reports.index') }}" class="btn btn-soft">
+      <i class="bi bi-bar-chart-line me-1"></i>Analytics
+    </a>
+    <a href="{{ url_for('sales.new') }}" class="btn btn-primary">
+      <i class="bi bi-cart-plus me-1"></i>New Sale
+    </a>
+  </div>
+</div>
+
+{% if metrics.total_products == 0 and metrics.total_sales == 0 %}
+  <div class="saas-card mb-4 border-primary border-opacity-25" style="background: linear-gradient(135deg, #eff6ff 0%, #ffffff 100%);">
+    <div class="saas-card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
+      <div class="d-flex align-items-center gap-3">
+        <div class="kpi-icon kpi-icon-blue">
+          <i class="bi bi-stars"></i>
+        </div>
+        <div>
+          <h6 class="fw-bold mb-1">Your SmartStock workspace is ready</h6>
+          <p class="text-muted small mb-0">
+            Start by creating product categories and adding your inventory items. Your sales, invoices, and analytics will appear here automatically.
+          </p>
+        </div>
+      </div>
+      <div class="d-flex gap-2">
+        <a href="{{ url_for('categories.index') }}" class="btn btn-soft btn-sm">1. Add Category</a>
+        <a href="{{ url_for('products.create') }}" class="btn btn-primary btn-sm">2. Add Product</a>
+      </div>
+    </div>
+  </div>
+{% endif %}
+
+<!-- KPI Row -->
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Total Products</div>
+        <div class="kpi-value">{{ metrics.total_products }}</div>
+        <div class="kpi-sub">
+          <a href="{{ url_for('products.index') }}" class="text-decoration-none text-muted">
+            Manage catalog <i class="bi bi-arrow-right-short"></i>
+          </a>
+        </div>
+      </div>
+      <div class="kpi-icon kpi-icon-blue">
+        <i class="bi bi-box-seam"></i>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Total Stock Quantity</div>
+        <div class="kpi-value">{{ "{:,}".format(metrics.total_stock_qty) }}</div>
+        <div class="kpi-sub tabular-nums">
+          Cost Value: <strong>{{ currency }}{{ "{:,.2f}".format(metrics.inventory_cost_value) }}</strong>
+        </div>
+      </div>
+      <div class="kpi-icon kpi-icon-indigo">
+        <i class="bi bi-stack"></i>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Total Sales</div>
+        <div class="kpi-value">{{ "{:,}".format(metrics.total_sales) }}</div>
+        <div class="kpi-sub">
+          <a href="{{ url_for('invoices.index') }}" class="text-decoration-none text-muted">
+            View invoices <i class="bi bi-arrow-right-short"></i>
+          </a>
+        </div>
+      </div>
+      <div class="kpi-icon kpi-icon-emerald">
+        <i class="bi bi-bag-check"></i>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Total Revenue</div>
+        <div class="kpi-value text-primary">{{ currency }}{{ "{:,.2f}".format(metrics.total_revenue) }}</div>
+        <div class="kpi-sub">
+          {% if metrics.total_products == 0 %}
+            <span class="text-muted">No inventory added yet</span>
+          {% elif metrics.low_stock_count + metrics.out_of_stock_count > 0 %}
+            <a href="{{ url_for('inventory.index') }}" class="text-decoration-none text-warning-emphasis fw-semibold">
+              <i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>{{ metrics.low_stock_count }} low &middot; {{ metrics.out_of_stock_count }} out
+            </a>
+          {% else %}
+            <span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>All stock healthy</span>
+          {% endif %}
+        </div>
+      </div>
+      <div class="kpi-icon kpi-icon-amber">
+        <i class="bi bi-currency-dollar"></i>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Charts Row -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-7">
+    <div class="saas-card h-100">
+      <div class="saas-card-header">
+        <div>
+          <h6 class="fw-bold mb-0">Sales Analytics</h6>
+          <small class="text-muted">Daily revenue trajectory over the last 14 days</small>
+        </div>
+        <a href="{{ url_for('reports.index', period='weekly') }}" class="btn btn-sm btn-soft">Full Report</a>
+      </div>
+      <div class="saas-card-body">
+        {% if metrics.total_sales == 0 %}
+          <div class="empty-state" style="min-height: 290px; display: flex; flex-direction: column; justify-content: center; align-items: center;">
+            <div class="empty-state-icon"><i class="bi bi-graph-up"></i></div>
+            <h6 class="fw-bold mb-1">No sales analytics yet</h6>
+            <p class="text-muted small mb-3">Your daily revenue chart will populate as soon as you complete your first sale.</p>
+            <a href="{{ url_for('sales.new') }}" class="btn btn-primary btn-sm">Record First Sale</a>
+          </div>
+          <canvas id="salesAnalyticsChart" class="d-none"></canvas>
+        {% else %}
+          <div style="height: 290px;">
+            <canvas id="salesAnalyticsChart"></canvas>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="saas-card h-100">
+      <div class="saas-card-header">
+        <div>
+          <h6 class="fw-bold mb-0">Monthly Revenue</h6>
+          <small class="text-muted">Last 6 months gross sales performance</small>
+        </div>
+        <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-2 fw-semibold">6M Trend</span>
+      </div>
+      <div class="saas-card-body">
+        {% if metrics.total_sales == 0 %}
+          <div class="empty-state" style="min-height: 290px; display: flex; flex-direction: column; justify-content: center; align-items: center;">
+            <div class="empty-state-icon"><i class="bi bi-bar-chart"></i></div>
+            <h6 class="fw-bold mb-1">No monthly revenue data</h6>
+            <p class="text-muted small mb-0">Monthly totals appear automatically once invoices are created.</p>
+          </div>
+          <canvas id="monthlyRevenueChart" class="d-none"></canvas>
+        {% else %}
+          <div style="height: 290px;">
+            <canvas id="monthlyRevenueChart"></canvas>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Bottom Tables Row -->
+<div class="row g-3">
+  <!-- Recent Transactions -->
+  <div class="col-lg-6">
+    <div class="saas-card h-100">
+      <div class="saas-card-header">
+        <div>
+          <h6 class="fw-bold mb-0">Recent Transactions</h6>
+          <small class="text-muted">Latest completed sales and invoices</small>
+        </div>
+        <a href="{{ url_for('sales.index') }}" class="btn btn-sm btn-soft">All Sales</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-saas">
+          <thead>
+            <tr>
+              <th>Invoice</th>
+              <th>Customer</th>
+              <th>Payment</th>
+              <th class="text-end">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for sale in metrics.recent_transactions %}
+              <tr>
+                <td>
+                  <a href="{{ url_for('invoices.detail', sale_id=sale.id) }}" class="fw-semibold text-decoration-none tabular-nums">
+                    {{ sale.invoice_number }}
+                  </a>
+                  <div class="text-muted" style="font-size: 0.76rem;">{{ sale.sale_date.strftime('%b %d, %Y · %H:%M') }}</div>
+                </td>
+                <td class="fw-medium">{{ sale.customer_name_snapshot }}</td>
+                <td><span class="badge bg-light text-dark border fw-medium">{{ sale.payment_method }}</span></td>
+                <td class="text-end fw-bold tabular-nums">{{ currency }}{{ "{:,.2f}".format(sale.total_amount) }}</td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="4" class="empty-state py-4">
+                  <div class="text-muted small">No sales recorded yet. Create a sale to issue your first invoice.</div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Selling & Low Stock Split -->
+  <div class="col-lg-6">
+    <div class="d-flex flex-column gap-3 h-100">
+      <!-- Top Selling Products -->
+      <div class="saas-card">
+        <div class="saas-card-header">
+          <div>
+            <h6 class="fw-bold mb-0">Top Selling Products</h6>
+            <small class="text-muted">Ranked by units sold</small>
+          </div>
+          <a href="{{ url_for('reports.index') }}" class="btn btn-sm btn-soft">Details</a>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-saas">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th class="text-end">Units</th>
+                <th class="text-end">Revenue</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% set max_units = (metrics.top_selling[0].units_sold if metrics.top_selling else 1) %}
+              {% for row in metrics.top_selling %}
+                <tr>
+                  <td style="min-width: 190px;">
+                    <div class="fw-semibold">{{ row.product_name }}</div>
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="sku-badge" style="font-size: 0.7rem;">{{ row.product_sku }}</span>
+                      <div class="mini-progress flex-grow-1 mt-0">
+                        <div class="mini-progress-bar" style="width: {{ ((row.units_sold / max_units) * 100)|round|int }}%;"></div>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="text-end fw-semibold tabular-nums">{{ row.units_sold }}</td>
+                  <td class="text-end fw-bold text-primary tabular-nums">{{ currency }}{{ "{:,.2f}".format(row.revenue) }}</td>
+                </tr>
+              {% else %}
+                <tr>
+                  <td colspan="3" class="text-center text-muted small py-4">No product sales data yet.</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Low Stock Products -->
+      <div class="saas-card">
+        <div class="saas-card-header">
+          <div>
+            <h6 class="fw-bold mb-0">Low Stock &amp; Out-of-Stock Alerts</h6>
+            <small class="text-muted">Products at or below minimum threshold</small>
+          </div>
+          <a href="{{ url_for('inventory.index') }}" class="btn btn-sm btn-soft">Manage Stock</a>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-saas">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th class="text-end">Stock / Min</th>
+                <th>Status</th>
+                <th class="text-end">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for prod in metrics.attention_products[:5] %}
+                <tr>
+                  <td>
+                    <div class="fw-semibold">{{ prod.name }}</div>
+                    <span class="sku-badge" style="font-size: 0.7rem;">{{ prod.sku }}</span>
+                  </td>
+                  <td class="text-end tabular-nums">
+                    <strong>{{ prod.quantity }}</strong> <span class="text-muted">/ {{ prod.min_stock_level }}</span>
+                  </td>
+                  <td>
+                    {% if prod.stock_status == 'out_of_stock' %}
+                      <span class="status-pill status-out-of-stock">Out of Stock</span>
+                    {% else %}
+                      <span class="status-pill status-low-stock">Low Stock</span>
+                    {% endif %}
+                  </td>
+                  <td class="text-end">
+                    <a href="{{ url_for('inventory.index', product_id=prod.id) }}" class="btn btn-sm btn-outline-primary">
+                      Restock
+                    </a>
+                  </td>
+                </tr>
+              {% else %}
+                <tr>
+                  <td colspan="4" class="text-center py-4 small {% if metrics.total_products == 0 %}text-muted{% else %}text-success{% endif %}">
+                    {% if metrics.total_products == 0 %}
+                      Add products to monitor low-stock alerts here.
+                    {% else %}
+                      <i class="bi bi-check-circle me-1"></i>All products are adequately stocked.
+                    {% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  window.DASHBOARD_CHART_DATA = {{ metrics.charts | tojson }};
+  window.CURRENCY_SYMBOL = {{ currency | tojson }};
+</script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

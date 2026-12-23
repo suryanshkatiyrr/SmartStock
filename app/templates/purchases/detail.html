@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Purchase {{ purchase.purchase_number }}{% endblock %}
+{% block page_title %}{{ purchase.purchase_number }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Purchase Entry {{ purchase.purchase_number }}</h2>
+    <p class="page-header-subtitle">
+      Supplier: <strong>{{ purchase.supplier_name }}</strong>
+      {% if purchase.supplier_invoice %} &middot; Ref: {{ purchase.supplier_invoice }}{% endif %}
+      &middot; {{ purchase.purchase_date.strftime('%Y-%m-%d %H:%M UTC') }}
+    </p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('purchases.index') }}" class="btn btn-soft">
+      <i class="bi bi-arrow-left me-1"></i>All Purchases
+    </a>
+    <a href="{{ url_for('inventory.index') }}" class="btn btn-primary">
+      <i class="bi bi-layers me-1"></i>View Stock Movements
+    </a>
+  </div>
+</div>
+
+<div class="saas-card mx-auto" style="max-width: 860px;">
+  <div class="saas-card-header">
+    <div>
+      <h6 class="fw-bold mb-0">Received Inventory Summary</h6>
+      <small class="text-muted">{{ purchase.item_count }} total unit{% if purchase.item_count != 1 %}s{% endif %} added to stock</small>
+    </div>
+    <span class="badge bg-success-subtle text-success rounded-pill px-3 py-2">Received</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-saas">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>SKU</th>
+          <th>Product</th>
+          <th class="text-end">Qty Received</th>
+          <th class="text-end">Unit Cost</th>
+          <th class="text-end">Line Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in purchase.items %}
+          <tr>
+            <td class="text-muted tabular-nums">{{ loop.index }}</td>
+            <td><span class="sku-badge">{{ item.product_sku }}</span></td>
+            <td class="fw-semibold">{{ item.product_name }}</td>
+            <td class="text-end fw-bold text-success tabular-nums">+{{ item.quantity }}</td>
+            <td class="text-end tabular-nums">{{ currency }}{{ "{:,.2f}".format(item.unit_cost) }}</td>
+            <td class="text-end fw-bold tabular-nums">{{ currency }}{{ "{:,.2f}".format(item.line_total) }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr class="table-light">
+          <td colspan="5" class="text-end fw-bold">Total Purchase Cost</td>
+          <td class="text-end fw-bold fs-6 text-primary tabular-nums">{{ currency }}{{ "{:,.2f}".format(purchase.total_cost) }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+  {% if purchase.notes %}
+    <div class="saas-card-body border-top small text-muted">
+      <strong>Notes:</strong> {{ purchase.notes }}
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

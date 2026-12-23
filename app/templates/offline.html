@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0f172a">
+  <title>Offline | SmartStock</title>
+  <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
+  <style>
+    body {
+      background: #f6f8fb;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+    .offline-card {
+      max-width: 440px;
+      width: 100%;
+      background: #ffffff;
+      border: 1px solid #e5e9f2;
+      border-radius: 16px;
+      padding: 2.25rem;
+      text-align: center;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.06);
+    }
+    .offline-btn {
+      display: inline-block;
+      margin-top: 1rem;
+      padding: 0.6rem 1.25rem;
+      background: #2563eb;
+      color: #ffffff;
+      border-radius: 9px;
+      text-decoration: none;
+      font-weight: 600;
+      border: none;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="offline-card">
+    <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="SmartStock" width="52" height="52">
+    <h2 style="margin: 1rem 0 0.5rem; font-weight: 700; color: #0f172a;">You are currently offline</h2>
+    <p style="color: #64748b; font-size: 0.92rem; margin: 0;">
+      SmartStock requires an active connection to sync inventory, process sales, and protect your account data.
+    </p>
+    <button type="button" class="offline-btn" onclick="window.location.reload()">Try Again</button>
+  </div>
+</body>
+</html>

@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Process Return - {{ sale.invoice_number }}{% endblock %}
+{% block page_title %}Sale Return{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Process Sale Return</h2>
+    <p class="page-header-subtitle">
+      Invoice <strong>{{ sale.invoice_number }}</strong> &middot; Customer: {{ sale.customer_name_snapshot }}
+    </p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('invoices.detail', sale_id=sale.id) }}" class="btn btn-soft">
+      <i class="bi bi-arrow-left me-1"></i>Back to Invoice
+    </a>
+  </div>
+</div>
+
+<div class="saas-card mx-auto" style="max-width: 860px;">
+  <div class="saas-card-header">
+    <div>
+      <h6 class="fw-bold mb-0"><i class="bi bi-arrow-return-left me-1 text-primary"></i>Select Items to Return</h6>
+      <small class="text-muted">Returning items automatically restores inventory quantities and logs a RETURN movement</small>
+    </div>
+  </div>
+  <div class="saas-card-body">
+    {% if not sale.has_returnable_items %}
+      <div class="alert alert-info saas-alert mb-0">
+        All items on invoice <strong>{{ sale.invoice_number }}</strong> have already been fully returned.
+      </div>
+    {% else %}
+      <form method="POST" action="{{ url_for('invoices.process_return', sale_id=sale.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="table-responsive mb-4">
+          <table class="table table-saas">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th class="text-end">Sold</th>
+                <th class="text-end">Already Returned</th>
+                <th class="text-end">Returnable</th>
+                <th style="width: 130px;">Return Qty</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in sale.items %}
+                <tr>
+                  <td>
+                    <div class="fw-semibold">{{ item.product_name }}</div>
+                    <span class="sku-badge" style="font-size: 0.7rem;">{{ item.product_sku }}</span>
+                    <span class="text-muted small ms-1 tabular-nums">{{ currency }}{{ "{:,.2f}".format(item.unit_price) }}</span>
+                  </td>
+                  <td class="text-end tabular-nums">{{ item.quantity }}</td>
+                  <td class="text-end tabular-nums text-muted">{{ item.returned_quantity }}</td>
+                  <td class="text-end fw-bold tabular-nums">{{ item.returnable_quantity }}</td>
+                  <td>
+                    <input type="hidden" name="sale_item_id[]" value="{{ item.id }}">
+                    <input type="number"
+                           name="quantity[]"
+                           class="form-control form-control-sm tabular-nums text-center"
+                           value="0"
+                           min="0"
+                           max="{{ item.returnable_quantity }}"
+                           {% if item.returnable_quantity == 0 %}disabled{% endif %}>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="row g-3">
+          <div class="col-md-4">
+            <label class="form-label" for="refund_method">Refund Method</label>
+            <select name="refund_method" id="refund_method" class="form-select">
+              <option value="Cash">Cash</option>
+              <option value="Card">Card</option>
+              <option value="Bank Transfer">Bank Transfer</option>
+              <option value="Mobile Pay">Mobile Pay</option>
+              <option value="Store Credit">Store Credit</option>
+            </select>
+          </div>
+          <div class="col-md-8">
+            <label class="form-label" for="return_reason">Return Reason <span class="text-danger">*</span></label>
+            <input type="text" name="reason" id="return_reason" class="form-control" placeholder="e.g. Defective item, customer exchange, wrong size" required>
+          </div>
+        </div>
+
+        <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+          <a href="{{ url_for('invoices.detail', sale_id=sale.id) }}" class="btn btn-soft">Cancel</a>
+          <button type="submit" class="btn btn-primary px-4">
+            <i class="bi bi-arrow-counterclockwise me-1"></i>Process Return &amp; Restore Stock
+          </button>
+        </div>
+      </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

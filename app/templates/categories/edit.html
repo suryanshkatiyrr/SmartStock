@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Edit Category{% endblock %}
+{% block page_title %}Edit Category{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Edit Category</h2>
+    <p class="page-header-subtitle">Update category name, badge color, and description.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('categories.index') }}" class="btn btn-soft">
+      <i class="bi bi-arrow-left me-1"></i>Back to Categories
+    </a>
+  </div>
+</div>
+
+<div class="saas-card mx-auto" style="max-width: 560px;">
+  <div class="saas-card-header">
+    <h6 class="fw-bold mb-0">{{ category.name }}</h6>
+  </div>
+  <div class="saas-card-body">
+    <form method="POST" novalidate>
+      {{ form.hidden_tag() }}
+      <div class="mb-3">
+        {{ form.name.label(class="form-label") }}
+        {{ form.name(class="form-control" ~ (" is-invalid" if form.name.errors else "")) }}
+        {% for err in form.name.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+      </div>
+      <div class="mb-3">
+        {{ form.color.label(class="form-label") }}
+        <input type="color" name="color" id="color" value="{{ form.color.data or '#2563eb' }}" class="form-control form-control-color w-100">
+      </div>
+      <div class="mb-4">
+        {{ form.description.label(class="form-label") }}
+        {{ form.description(class="form-control", rows="3") }}
+      </div>
+      <div class="d-flex justify-content-end gap-2 pt-3 border-top">
+        <a href="{{ url_for('categories.index') }}" class="btn btn-soft">Cancel</a>
+        <button type="submit" class="btn btn-primary px-4">Save Changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

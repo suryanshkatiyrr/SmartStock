@@ -1,0 +1,254 @@
+{% extends "base.html" %}
+{% block title %}Inventory Control{% endblock %}
+{% block page_title %}Inventory{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Inventory &amp; Stock Movements</h2>
+    <p class="page-header-subtitle">Track incoming purchases, sales deductions, returns, damaged/lost adjustments, and stock alerts.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('settings.index') }}" class="btn btn-soft">
+      <i class="bi bi-bell me-1"></i>Alert Rules
+    </a>
+    <a href="{{ url_for('purchases.new') }}" class="btn btn-primary">
+      <i class="bi bi-truck me-1"></i>New Purchase Entry
+    </a>
+  </div>
+</div>
+
+<!-- Stock Health Summary -->
+<div class="row g-3 mb-4">
+  <div class="col-md-4">
+    <div class="saas-card saas-card-hover kpi-card">
+      <div>
+        <div class="kpi-label">Healthy Stock SKUs</div>
+        <div class="kpi-value text-success">{{ in_stock_count }}</div>
+        <div class="kpi-sub">Above minimum threshold</div>
+      </div>
+      <div class="kpi-icon kpi-icon-emerald"><i class="bi bi-check2-circle"></i></div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="saas-card saas-card-hover kpi-card">
+      <div>
+        <div class="kpi-label">Low Stock Alerts</div>
+        <div class="kpi-value text-warning">{{ low_stock|length }}</div>
+        <div class="kpi-sub">
+          {% if settings.enable_low_stock_alerts %}
+            Alerts active (default min {{ settings.default_min_stock }})
+          {% else %}
+            Low-stock alerts disabled in Settings
+          {% endif %}
+        </div>
+      </div>
+      <div class="kpi-icon kpi-icon-amber"><i class="bi bi-exclamation-triangle"></i></div>
+    </div>
+  </div>
+  <div class="col-md-4">
+    <div class="saas-card saas-card-hover kpi-card">
+      <div>
+        <div class="kpi-label">Out of Stock Alerts</div>
+        <div class="kpi-value text-danger">{{ out_of_stock|length }}</div>
+        <div class="kpi-sub">
+          {% if settings.enable_out_of_stock_alerts %}
+            Unavailable for POS checkout
+          {% else %}
+            Out-of-stock alerts disabled in Settings
+          {% endif %}
+        </div>
+      </div>
+      <div class="kpi-icon kpi-icon-rose"><i class="bi bi-x-octagon"></i></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <!-- Adjustment Form & Watchlist -->
+  <div class="col-lg-4">
+    <div class="saas-card mb-4">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0"><i class="bi bi-sliders me-1 text-primary"></i>Manual Stock Adjustment</h6>
+      </div>
+      <div class="saas-card-body">
+        <form method="POST" action="{{ url_for('inventory.adjust') }}" novalidate>
+          {{ form.hidden_tag() }}
+          <div class="mb-3">
+            {{ form.product_id.label(class="form-label") }}
+            {{ form.product_id(class="form-select") }}
+          </div>
+          <div class="mb-3">
+            {{ form.movement_type.label(class="form-label") }}
+            {{ form.movement_type(class="form-select") }}
+          </div>
+          <div class="mb-3">
+            {{ form.quantity.label(class="form-label") }}
+            {{ form.quantity(class="form-control", min="0", placeholder="Enter quantity") }}
+          </div>
+          <div class="mb-3">
+            {{ form.reason.label(class="form-label") }}
+            <div class="d-flex flex-wrap gap-1 mb-2">
+              {% for preset, mtype in [('Damaged Inventory', 'OUT'), ('Lost / Shrinkage', 'OUT'), ('Cycle Count Correction', 'ADJUSTMENT'), ('Supplier Restock', 'IN')] %}
+                <button type="button"
+                        class="btn btn-xs btn-soft py-0 px-2 reason-preset-btn"
+                        style="font-size: 0.72rem;"
+                        data-reason="{{ preset }}"
+                        data-mtype="{{ mtype }}">
+                  {{ preset }}
+                </button>
+              {% endfor %}
+            </div>
+            {{ form.reason(class="form-control", placeholder="e.g. Damaged inventory, lost, cycle count") }}
+          </div>
+          <div class="mb-3">
+            {{ form.reference.label(class="form-label") }}
+            {{ form.reference(class="form-control", placeholder="Optional PO #, invoice, or audit ref") }}
+          </div>
+          <button type="submit" class="btn btn-primary w-100">
+            <i class="bi bi-arrow-repeat me-1"></i>Apply Stock Update
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Restock Watchlist -->
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0">Stock Alerts Watchlist</h6>
+        <span class="badge bg-warning-subtle text-warning-emphasis rounded-pill">{{ (out_of_stock|length) + (low_stock|length) }}</span>
+      </div>
+      <div class="list-group list-group-flush">
+        {% for item in (out_of_stock + low_stock)[:8] %}
+          <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
+            <div>
+              <div class="fw-semibold small">{{ item.name }}</div>
+              <div class="text-muted tabular-nums" style="font-size: 0.76rem;">
+                <span class="sku-badge" style="font-size: 0.68rem;">{{ item.sku }}</span>
+                &middot; Qty: <strong class="{% if item.quantity == 0 %}text-danger{% else %}text-warning-emphasis{% endif %}">{{ item.quantity }}</strong> / {{ item.min_stock_level }}
+              </div>
+            </div>
+            <a href="{{ url_for('purchases.new', product_id=item.id) }}" class="btn btn-sm btn-outline-primary">Receive PO</a>
+          </div>
+        {% else %}
+          <div class="p-4 text-center text-muted small">
+            {% if products|length == 0 %}
+              Add products to monitor low-stock and out-of-stock alerts.
+            {% else %}
+              <span class="text-success"><i class="bi bi-check-circle me-1"></i>No active stock alerts.</span>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Movement History Table -->
+  <div class="col-lg-8">
+    <div class="saas-card">
+      <div class="saas-card-header flex-wrap gap-2">
+        <div>
+          <h6 class="fw-bold mb-0">Stock Movement History</h6>
+          <small class="text-muted">Complete audit log with date, product, quantity, type, and reference invoice</small>
+        </div>
+        <form method="GET" action="{{ url_for('inventory.index') }}" class="d-flex gap-2">
+          {% if movement_filter %}<input type="hidden" name="type" value="{{ movement_filter }}">{% endif %}
+          <input type="text" name="q" value="{{ search }}" class="form-control form-control-sm" placeholder="Search SKU, product, invoice..." style="width: 210px;">
+          <button type="submit" class="btn btn-sm btn-soft">Search</button>
+        </form>
+      </div>
+
+      <div class="px-3 py-2 border-bottom bg-light">
+        <div class="filter-pill-group">
+          <a href="{{ url_for('inventory.index', q=search) }}" class="filter-pill {% if not movement_filter %}active{% endif %}">All</a>
+          <a href="{{ url_for('inventory.index', type='PURCHASE', q=search) }}" class="filter-pill {% if movement_filter == 'PURCHASE' %}active{% endif %}">PURCHASE</a>
+          <a href="{{ url_for('inventory.index', type='SALE', q=search) }}" class="filter-pill {% if movement_filter == 'SALE' %}active{% endif %}">SALE</a>
+          <a href="{{ url_for('inventory.index', type='RETURN', q=search) }}" class="filter-pill {% if movement_filter == 'RETURN' %}active{% endif %}">RETURN</a>
+          <a href="{{ url_for('inventory.index', type='IN', q=search) }}" class="filter-pill {% if movement_filter == 'IN' %}active{% endif %}">IN</a>
+          <a href="{{ url_for('inventory.index', type='OUT', q=search) }}" class="filter-pill {% if movement_filter == 'OUT' %}active{% endif %}">OUT</a>
+          <a href="{{ url_for('inventory.index', type='ADJUSTMENT', q=search) }}" class="filter-pill {% if movement_filter == 'ADJUSTMENT' %}active{% endif %}">ADJ</a>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="table table-saas">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Product</th>
+              <th>Type</th>
+              <th class="text-end">Change</th>
+              <th class="text-end">Balance</th>
+              <th>Reference / Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for mv in movements %}
+              <tr>
+                <td class="text-muted small text-nowrap tabular-nums">{{ mv.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                <td>
+                  <div class="fw-semibold">{{ mv.product_name }}</div>
+                  <span class="sku-badge" style="font-size: 0.7rem;">{{ mv.product_sku }}</span>
+                </td>
+                <td>
+                  {% if mv.movement_type in ['IN', 'INITIAL', 'PURCHASE', 'RETURN'] %}
+                    <span class="badge bg-success-subtle text-success"><i class="bi bi-arrow-down-left me-1"></i>{{ mv.movement_type }}</span>
+                  {% elif mv.movement_type in ['OUT', 'SALE'] %}
+                    <span class="badge bg-danger-subtle text-danger"><i class="bi bi-arrow-up-right me-1"></i>{{ mv.movement_type }}</span>
+                  {% else %}
+                    <span class="badge bg-info-subtle text-info"><i class="bi bi-sliders me-1"></i>{{ mv.movement_type }}</span>
+                  {% endif %}
+                </td>
+                <td class="text-end fw-bold tabular-nums {% if mv.quantity_change > 0 %}text-success{% elif mv.quantity_change < 0 %}text-danger{% endif %}">
+                  {{ "%+d"|format(mv.quantity_change) }}
+                </td>
+                <td class="text-end tabular-nums">
+                  <span class="text-muted small">{{ mv.previous_quantity }} &rarr;</span>
+                  <strong>{{ mv.new_quantity }}</strong>
+                </td>
+                <td>
+                  <div class="small">{{ mv.reason }}</div>
+                  {% if mv.sale_id %}
+                    <a href="{{ url_for('invoices.detail', sale_id=mv.sale_id) }}" class="text-decoration-none fw-semibold" style="font-size: 0.76rem;">
+                      <i class="bi bi-receipt me-1"></i>{{ mv.reference }}
+                    </a>
+                  {% elif mv.purchase_id %}
+                    <a href="{{ url_for('purchases.detail', purchase_id=mv.purchase_id) }}" class="text-decoration-none fw-semibold" style="font-size: 0.76rem;">
+                      <i class="bi bi-truck me-1"></i>{{ mv.reference }}
+                    </a>
+                  {% elif mv.reference %}
+                    <div class="text-muted" style="font-size: 0.75rem;">Ref: {{ mv.reference }}</div>
+                  {% endif %}
+                </td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="6" class="empty-state">
+                  <div class="empty-state-icon"><i class="bi bi-layers"></i></div>
+                  <h6 class="fw-bold mb-1">No stock movements found</h6>
+                  <p class="text-muted small mb-0">Stock movement entries appear here automatically on purchases, sales, returns, or adjustments.</p>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const reasonInput = document.getElementById("reason");
+  const typeSelect = document.getElementById("movement_type");
+  document.querySelectorAll(".reason-preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (reasonInput) reasonInput.value = btn.dataset.reason || "";
+      if (typeSelect && btn.dataset.mtype) typeSelect.value = btn.dataset.mtype;
+    });
+  });
+});
+</script>
+{% endblock %}

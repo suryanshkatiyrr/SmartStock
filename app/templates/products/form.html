@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">{{ title }}</h2>
+    <p class="page-header-subtitle">Configure SKU details, pricing, profit margins, and low-stock thresholds.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('products.index') }}" class="btn btn-soft">
+      <i class="bi bi-arrow-left me-1"></i>Back to Products
+    </a>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0">Product Information</h6>
+      </div>
+      <div class="saas-card-body">
+        <form method="POST" novalidate>
+          {{ form.hidden_tag() }}
+          <div class="row g-3">
+            <div class="col-md-4">
+              {{ form.sku.label(class="form-label") }}
+              {{ form.sku(class="form-control text-uppercase" ~ (" is-invalid" if form.sku.errors else ""), placeholder="e.g. ELEC-105") }}
+              {% for err in form.sku.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+
+            <div class="col-md-8">
+              {{ form.name.label(class="form-label") }}
+              {{ form.name(class="form-control" ~ (" is-invalid" if form.name.errors else ""), placeholder="Product full name") }}
+              {% for err in form.name.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+
+            <div class="col-md-6">
+              {{ form.category_id.label(class="form-label") }}
+              {{ form.category_id(class="form-select" ~ (" is-invalid" if form.category_id.errors else "")) }}
+              {% for err in form.category_id.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+
+            <div class="col-md-3">
+              {{ form.purchase_price.label(class="form-label") }}
+              <div class="input-group">
+                <span class="input-group-text">{{ currency }}</span>
+                {{ form.purchase_price(class="form-control" ~ (" is-invalid" if form.purchase_price.errors else ""), step="0.01", min="0") }}
+              </div>
+              {% for err in form.purchase_price.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+
+            <div class="col-md-3">
+              {{ form.selling_price.label(class="form-label") }}
+              <div class="input-group">
+                <span class="input-group-text">{{ currency }}</span>
+                {{ form.selling_price(class="form-control" ~ (" is-invalid" if form.selling_price.errors else ""), step="0.01", min="0") }}
+              </div>
+              {% for err in form.selling_price.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+
+            <div class="col-md-4">
+              {{ form.quantity.label(class="form-label") }}
+              {{ form.quantity(class="form-control" ~ (" is-invalid" if form.quantity.errors else ""), min="0") }}
+              {% for err in form.quantity.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+
+            <div class="col-md-4">
+              {{ form.min_stock_level.label(class="form-label") }}
+              {{ form.min_stock_level(class="form-control" ~ (" is-invalid" if form.min_stock_level.errors else ""), min="0") }}
+              {% for err in form.min_stock_level.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+
+            <div class="col-md-4 d-flex align-items-end pb-2">
+              <div class="form-check form-switch">
+                {{ form.is_active(class="form-check-input") }}
+                {{ form.is_active.label(class="form-check-label fw-semibold") }}
+              </div>
+            </div>
+
+            <div class="col-12">
+              {{ form.description.label(class="form-label") }}
+              {{ form.description(class="form-control", rows="3", placeholder="Optional product specifications or notes...") }}
+              {% for err in form.description.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+            <a href="{{ url_for('products.index') }}" class="btn btn-soft">Cancel</a>
+            <button type="submit" class="btn btn-primary px-4">
+              <i class="bi bi-check2-circle me-1"></i>Save Product
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Margin & Valuation Preview -->
+  <div class="col-lg-4">
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0"><i class="bi bi-calculator me-1 text-primary"></i>Live Pricing Preview</h6>
+      </div>
+      <div class="saas-card-body">
+        <div class="d-flex justify-content-between mb-2">
+          <span class="text-muted small">Unit Profit</span>
+          <span class="fw-bold tabular-nums" id="previewUnitProfit">{{ currency }}0.00</span>
+        </div>
+        <div class="d-flex justify-content-between mb-2">
+          <span class="text-muted small">Gross Margin</span>
+          <span class="badge bg-primary-subtle text-primary tabular-nums" id="previewMarginPct">0.0%</span>
+        </div>
+        <hr>
+        <div class="d-flex justify-content-between mb-2">
+          <span class="text-muted small">Stock Cost Value</span>
+          <span class="fw-semibold tabular-nums" id="previewCostVal">{{ currency }}0.00</span>
+        </div>
+        <div class="d-flex justify-content-between">
+          <span class="text-muted small">Stock Retail Value</span>
+          <span class="fw-bold text-primary tabular-nums" id="previewRetailVal">{{ currency }}0.00</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const currency = {{ currency | tojson }};
+  const costEl = document.getElementById("purchase_price");
+  const sellEl = document.getElementById("selling_price");
+  const qtyEl = document.getElementById("quantity");
+
+  function refreshPreview() {
+    const cost = Math.max(0, parseFloat(costEl?.value || "0") || 0);
+    const sell = Math.max(0, parseFloat(sellEl?.value || "0") || 0);
+    const qty = Math.max(0, parseInt(qtyEl?.value || "0", 10) || 0);
+    const profit = sell - cost;
+    const margin = sell > 0 ? (profit / sell) * 100 : 0;
+
+    document.getElementById("previewUnitProfit").textContent = `${currency}${profit.toFixed(2)}`;
+    document.getElementById("previewMarginPct").textContent = `${margin.toFixed(1)}%`;
+    document.getElementById("previewCostVal").textContent = `${currency}${(cost * qty).toFixed(2)}`;
+    document.getElementById("previewRetailVal").textContent = `${currency}${(sell * qty).toFixed(2)}`;
+  }
+
+  [costEl, sellEl, qtyEl].forEach((el) => el?.addEventListener("input", refreshPreview));
+  refreshPreview();
+});
+</script>
+{% endblock %}

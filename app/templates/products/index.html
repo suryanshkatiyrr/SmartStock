@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% block title %}Products{% endblock %}
+{% block page_title %}Products{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Product Catalog</h2>
+    <p class="page-header-subtitle">Manage SKUs, cost &amp; retail pricing, margins, and minimum stock alerts.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('categories.index') }}" class="btn btn-soft">
+      <i class="bi bi-tags me-1"></i>Categories
+    </a>
+    <a href="{{ url_for('products.create') }}" class="btn btn-primary">
+      <i class="bi bi-plus-lg me-1"></i>Add Product
+    </a>
+  </div>
+</div>
+
+<!-- Quick Status Pills -->
+<div class="filter-pill-group mb-3">
+  <a href="{{ url_for('products.index', q=search, category_id=selected_category, sort=sort_by) }}"
+     class="filter-pill {% if not stock_filter %}active{% endif %}">
+    All Products
+  </a>
+  <a href="{{ url_for('products.index', q=search, category_id=selected_category, stock='in', sort=sort_by) }}"
+     class="filter-pill {% if stock_filter == 'in' %}active{% endif %}">
+    <span class="rounded-circle bg-success d-inline-block" style="width: 7px; height: 7px;"></span>In Stock
+  </a>
+  <a href="{{ url_for('products.index', q=search, category_id=selected_category, stock='low', sort=sort_by) }}"
+     class="filter-pill {% if stock_filter == 'low' %}active{% endif %}">
+    <span class="rounded-circle bg-warning d-inline-block" style="width: 7px; height: 7px;"></span>Low Stock
+  </a>
+  <a href="{{ url_for('products.index', q=search, category_id=selected_category, stock='out', sort=sort_by) }}"
+     class="filter-pill {% if stock_filter == 'out' %}active{% endif %}">
+    <span class="rounded-circle bg-danger d-inline-block" style="width: 7px; height: 7px;"></span>Out of Stock
+  </a>
+</div>
+
+<!-- Search & Filter Bar -->
+<div class="saas-card mb-4">
+  <div class="saas-card-body">
+    <form method="GET" action="{{ url_for('products.index') }}" class="row g-2 align-items-end">
+      <div class="col-md-4">
+        <label class="form-label">Search Products</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi bi-search"></i></span>
+          <input type="text" name="q" value="{{ search }}" class="form-control" placeholder="Search by name, SKU, or description...">
+        </div>
+      </div>
+
+      <div class="col-md-3">
+        <label class="form-label">Category</label>
+        <select name="category_id" class="form-select">
+          <option value="">All Categories</option>
+          {% for cat in categories %}
+            <option value="{{ cat.id }}" {% if selected_category == cat.id %}selected{% endif %}>{{ cat.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="col-md-2">
+        <label class="form-label">Stock Status</label>
+        <select name="stock" class="form-select">
+          <option value="">All Status</option>
+          <option value="in" {% if stock_filter == 'in' %}selected{% endif %}>In Stock</option>
+          <option value="low" {% if stock_filter == 'low' %}selected{% endif %}>Low Stock</option>
+          <option value="out" {% if stock_filter == 'out' %}selected{% endif %}>Out of Stock</option>
+        </select>
+      </div>
+
+      <div class="col-md-2">
+        <label class="form-label">Sort By</label>
+        <select name="sort" class="form-select">
+          <option value="name_asc" {% if sort_by == 'name_asc' %}selected{% endif %}>Name (A-Z)</option>
+          <option value="name_desc" {% if sort_by == 'name_desc' %}selected{% endif %}>Name (Z-A)</option>
+          <option value="price_asc" {% if sort_by == 'price_asc' %}selected{% endif %}>Price (Low-High)</option>
+          <option value="price_desc" {% if sort_by == 'price_desc' %}selected{% endif %}>Price (High-Low)</option>
+          <option value="qty_asc" {% if sort_by == 'qty_asc' %}selected{% endif %}>Stock (Low-High)</option>
+          <option value="qty_desc" {% if sort_by == 'qty_desc' %}selected{% endif %}>Stock (High-Low)</option>
+          <option value="newest" {% if sort_by == 'newest' %}selected{% endif %}>Newest First</option>
+        </select>
+      </div>
+
+      <div class="col-md-1 d-flex gap-1">
+        <button type="submit" class="btn btn-primary w-100">Go</button>
+        {% if search or selected_category or stock_filter %}
+          <a href="{{ url_for('products.index') }}" class="btn btn-soft" data-bs-toggle="tooltip" title="Clear Filters">
+            <i class="bi bi-x-lg"></i>
+          </a>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Catalog Table -->
+<div class="saas-card">
+  <div class="saas-card-header">
+    <div>
+      <h6 class="fw-bold mb-0">Catalog Items ({{ products|length }})</h6>
+      <small class="text-muted">Showing active and archived products matching current filters</small>
+    </div>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table table-saas">
+      <thead>
+        <tr>
+          <th>SKU</th>
+          <th>Product</th>
+          <th>Category</th>
+          <th class="text-end">Cost</th>
+          <th class="text-end">Selling</th>
+          <th class="text-end">Margin</th>
+          <th class="text-end">Stock</th>
+          <th>Status</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for product in products %}
+          <tr>
+            <td><span class="sku-badge">{{ product.sku }}</span></td>
+            <td>
+              <div class="fw-semibold text-dark">{{ product.name }}</div>
+              {% if product.description %}
+                <div class="text-muted small text-truncate" style="max-width: 240px;">{{ product.description }}</div>
+              {% endif %}
+              {% if not product.is_active %}
+                <span class="badge bg-secondary-subtle text-secondary mt-1">Inactive</span>
+              {% endif %}
+            </td>
+            <td>
+              <span class="badge rounded-pill px-2 py-1" style="background-color: {{ product.category.color }}18; color: {{ product.category.color }}; border: 1px solid {{ product.category.color }}33;">
+                {{ product.category.name }}
+              </span>
+            </td>
+            <td class="text-end text-muted tabular-nums">{{ currency }}{{ "{:,.2f}".format(product.purchase_price) }}</td>
+            <td class="text-end fw-semibold tabular-nums">{{ currency }}{{ "{:,.2f}".format(product.selling_price) }}</td>
+            <td class="text-end tabular-nums">
+              {% if product.selling_price > 0 %}
+                {% set margin_pct = (((product.selling_price - product.purchase_price) / product.selling_price) * 100) %}
+                <span class="badge {% if margin_pct >= 30 %}bg-success-subtle text-success{% else %}bg-light text-dark border{% endif %}">
+                  {{ "{:.0f}".format(margin_pct) }}%
+                </span>
+              {% else %}
+                <span class="text-muted">—</span>
+              {% endif %}
+            </td>
+            <td class="text-end tabular-nums">
+              <span class="fw-bold">{{ product.quantity }}</span>
+              <span class="text-muted small">/ {{ product.min_stock_level }}</span>
+            </td>
+            <td>
+              {% if product.stock_status == 'out_of_stock' %}
+                <span class="status-pill status-out-of-stock">Out of Stock</span>
+              {% elif product.stock_status == 'low_stock' %}
+                <span class="status-pill status-low-stock">Low Stock</span>
+              {% else %}
+                <span class="status-pill status-in-stock">In Stock</span>
+              {% endif %}
+            </td>
+            <td class="text-end">
+              <div class="d-inline-flex gap-1">
+                <a href="{{ url_for('inventory.index', product_id=product.id) }}" class="btn btn-icon btn-soft" data-bs-toggle="tooltip" title="Adjust Stock">
+                  <i class="bi bi-layers"></i>
+                </a>
+                <a href="{{ url_for('products.edit', product_id=product.id) }}" class="btn btn-icon btn-soft" data-bs-toggle="tooltip" title="Edit Product">
+                  <i class="bi bi-pencil"></i>
+                </a>
+                <button type="button"
+                        class="btn btn-icon btn-outline-danger"
+                        data-bs-toggle="tooltip"
+                        title="Delete Product"
+                        data-delete-url="{{ url_for('products.delete', product_id=product.id) }}"
+                        data-delete-name="{{ product.name }}">
+                  <i class="bi bi-trash3"></i>
+                </button>
+              </div>
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="9" class="empty-state">
+              <div class="empty-state-icon"><i class="bi bi-box-seam"></i></div>
+              <h6 class="fw-bold mb-1">No products found</h6>
+              <p class="text-muted small mb-3">Try adjusting your search or filter criteria, or add a new product.</p>
+              <a href="{{ url_for('products.create') }}" class="btn btn-primary btn-sm">Add First Product</a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

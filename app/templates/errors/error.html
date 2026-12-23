@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ code }} - {{ title }}{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+
+{% block content %}
+<div class="saas-card p-5 text-center mx-auto my-5" style="max-width: 540px;">
+  <div class="empty-state-icon mx-auto mb-3" style="width: 68px; height: 68px; font-size: 1.85rem;">
+    <i class="bi bi-exclamation-diamond"></i>
+  </div>
+  <span class="badge bg-primary-subtle text-primary rounded-pill px-3 py-1 mb-2 fw-bold">Error {{ code }}</span>
+  <h3 class="fw-bold mb-2">{{ title }}</h3>
+  <p class="text-muted mb-4">{{ message }}</p>
+  <div class="d-flex justify-content-center gap-2">
+    <a href="{{ url_for('dashboard.index') }}" class="btn btn-primary">
+      <i class="bi bi-grid-1x2 me-1"></i>Back to Dashboard
+    </a>
+    <a href="javascript:history.back()" class="btn btn-soft">Go Back</a>
+  </div>
+</div>
+{% endblock %}

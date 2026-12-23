@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Purchase Entries{% endblock %}
+{% block page_title %}Purchase Entries{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Purchase Entries</h2>
+    <p class="page-header-subtitle">Record incoming supplier shipments to automatically increase product inventory.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('inventory.index') }}" class="btn btn-soft">
+      <i class="bi bi-layers me-1"></i>Stock Movements
+    </a>
+    <a href="{{ url_for('purchases.new') }}" class="btn btn-primary">
+      <i class="bi bi-plus-lg me-1"></i>New Purchase Entry
+    </a>
+  </div>
+</div>
+
+<div class="saas-card mb-4">
+  <div class="saas-card-body">
+    <form method="GET" action="{{ url_for('purchases.index') }}" class="row g-2 align-items-end">
+      <div class="col-md-8">
+        <label class="form-label">Search Purchase Entries</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi bi-search"></i></span>
+          <input type="text" name="q" value="{{ search }}" class="form-control" placeholder="PO number, supplier name, or supplier invoice #...">
+        </div>
+      </div>
+      <div class="col-md-4 d-flex gap-2">
+        <button type="submit" class="btn btn-primary flex-grow-1">Search</button>
+        {% if search %}
+          <a href="{{ url_for('purchases.index') }}" class="btn btn-soft">Reset</a>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="saas-card">
+  <div class="saas-card-header">
+    <div>
+      <h6 class="fw-bold mb-0">Recorded Purchases ({{ purchases|length }})</h6>
+      <small class="text-muted">Every purchase entry logs corresponding PURCHASE stock movements</small>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-saas">
+      <thead>
+        <tr>
+          <th>Purchase #</th>
+          <th>Date</th>
+          <th>Supplier</th>
+          <th>Supplier Invoice</th>
+          <th class="text-end">Units Received</th>
+          <th class="text-end">Total Cost</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for po in purchases %}
+          <tr>
+            <td>
+              <a href="{{ url_for('purchases.detail', purchase_id=po.id) }}" class="fw-bold text-decoration-none tabular-nums">
+                {{ po.purchase_number }}
+              </a>
+            </td>
+            <td class="text-muted small tabular-nums">{{ po.purchase_date.strftime('%Y-%m-%d %H:%M') }}</td>
+            <td class="fw-medium">{{ po.supplier_name }}</td>
+            <td>
+              {% if po.supplier_invoice %}
+                <span class="sku-badge">{{ po.supplier_invoice }}</span>
+              {% else %}
+                <span class="text-muted">—</span>
+              {% endif %}
+            </td>
+            <td class="text-end tabular-nums">+{{ po.item_count }}</td>
+            <td class="text-end fw-bold tabular-nums">{{ currency }}{{ "{:,.2f}".format(po.total_cost) }}</td>
+            <td class="text-end">
+              <a href="{{ url_for('purchases.detail', purchase_id=po.id) }}" class="btn btn-sm btn-soft">View</a>
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="7" class="empty-state">
+              <div class="empty-state-icon"><i class="bi bi-truck"></i></div>
+              <h6 class="fw-bold mb-1">No purchase entries yet</h6>
+              <p class="text-muted small mb-3">Record incoming supplier deliveries to restock your inventory with full cost tracking.</p>
+              <a href="{{ url_for('purchases.new') }}" class="btn btn-primary btn-sm">Record Purchase Entry</a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

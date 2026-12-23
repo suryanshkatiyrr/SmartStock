@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Invoices{% endblock %}
+{% block page_title %}Invoices{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Invoices &amp; Receipts</h2>
+    <p class="page-header-subtitle">Browse, print, and export A4 commercial PDF invoices for any completed sale.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('sales.new') }}" class="btn btn-primary">
+      <i class="bi bi-plus-lg me-1"></i>Create Invoice
+    </a>
+  </div>
+</div>
+
+<div class="saas-card mb-4">
+  <div class="saas-card-body">
+    <form method="GET" action="{{ url_for('invoices.index') }}" class="row g-2 align-items-end">
+      <div class="col-md-8">
+        <label class="form-label">Search Invoices</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi bi-search"></i></span>
+          <input type="text" name="q" value="{{ search }}" class="form-control" placeholder="Search by invoice number or customer...">
+        </div>
+      </div>
+      <div class="col-md-4 d-flex gap-2">
+        <button type="submit" class="btn btn-primary flex-grow-1">Search</button>
+        {% if search %}
+          <a href="{{ url_for('invoices.index') }}" class="btn btn-soft">Reset</a>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="saas-card">
+  <div class="saas-card-header">
+    <div>
+      <h6 class="fw-bold mb-0">Generated Invoices ({{ invoices|length }})</h6>
+      <small class="text-muted">Print-ready receipts and PDF downloads</small>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-saas">
+      <thead>
+        <tr>
+          <th>Invoice #</th>
+          <th>Date</th>
+          <th>Billed To</th>
+          <th>Payment</th>
+          <th class="text-end">Amount</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for inv in invoices %}
+          <tr>
+            <td>
+              <a href="{{ url_for('invoices.detail', sale_id=inv.id) }}" class="fw-bold text-decoration-none tabular-nums">
+                {{ inv.invoice_number }}
+              </a>
+            </td>
+            <td class="text-muted small tabular-nums">{{ inv.sale_date.strftime('%Y-%m-%d %H:%M') }}</td>
+            <td class="fw-medium">{{ inv.customer_name_snapshot }}</td>
+            <td>
+              <span class="badge bg-success-subtle text-success">{{ inv.payment_status }}</span>
+              <span class="badge bg-light text-dark border ms-1 fw-medium">{{ inv.payment_method }}</span>
+            </td>
+            <td class="text-end fw-bold tabular-nums">{{ currency }}{{ "{:,.2f}".format(inv.total_amount) }}</td>
+            <td class="text-end">
+              <div class="d-inline-flex gap-1">
+                <a href="{{ url_for('invoices.detail', sale_id=inv.id) }}" class="btn btn-sm btn-soft">View</a>
+                <a href="{{ url_for('invoices.print_view', sale_id=inv.id) }}" target="_blank" class="btn btn-icon btn-soft" data-bs-toggle="tooltip" title="Print View">
+                  <i class="bi bi-printer"></i>
+                </a>
+                <a href="{{ url_for('invoices.download_pdf', sale_id=inv.id) }}" class="btn btn-sm btn-primary">
+                  <i class="bi bi-file-earmark-pdf me-1"></i>PDF
+                </a>
+              </div>
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="6" class="empty-state">
+              <div class="empty-state-icon"><i class="bi bi-receipt-cutoff"></i></div>
+              <h6 class="fw-bold mb-1">No invoices generated yet</h6>
+              <p class="text-muted small mb-3">Complete a sale in the Point of Sale to generate your first invoice.</p>
+              <a href="{{ url_for('sales.new') }}" class="btn btn-primary btn-sm">New Sale</a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

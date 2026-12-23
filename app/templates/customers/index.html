@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Customers{% endblock %}
+{% block page_title %}Customers{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Customer Directory</h2>
+    <p class="page-header-subtitle">Maintain client contacts, track lifetime spend, and inspect purchase history.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('customers.create') }}" class="btn btn-primary">
+      <i class="bi bi-person-plus me-1"></i>Add Customer
+    </a>
+  </div>
+</div>
+
+<div class="saas-card mb-4">
+  <div class="saas-card-body">
+    <form method="GET" action="{{ url_for('customers.index') }}" class="row g-2 align-items-end">
+      <div class="col-md-8">
+        <label class="form-label">Search Customers</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi bi-search"></i></span>
+          <input type="text" name="q" value="{{ search }}" class="form-control" placeholder="Name, phone number, or email...">
+        </div>
+      </div>
+      <div class="col-md-4 d-flex gap-2">
+        <button type="submit" class="btn btn-primary flex-grow-1">Search</button>
+        {% if search %}
+          <a href="{{ url_for('customers.index') }}" class="btn btn-soft">Reset</a>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="saas-card">
+  <div class="saas-card-header">
+    <div>
+      <h6 class="fw-bold mb-0">Registered Customers ({{ customers|length }})</h6>
+      <small class="text-muted">Customers with recorded purchases cannot be deleted to preserve invoice history</small>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-saas">
+      <thead>
+        <tr>
+          <th>Customer</th>
+          <th>Phone</th>
+          <th>Email</th>
+          <th class="text-end">Orders</th>
+          <th class="text-end">Total Spent</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for cust in customers %}
+          <tr>
+            <td>
+              <div class="d-flex align-items-center gap-2">
+                <span class="avatar-initials">{{ cust.name[:1]|upper }}</span>
+                <div>
+                  <a href="{{ url_for('customers.detail', customer_id=cust.id) }}" class="fw-semibold text-decoration-none text-dark">
+                    {{ cust.name }}
+                  </a>
+                  {% if cust.address %}
+                    <div class="text-muted small text-truncate" style="max-width: 220px;">{{ cust.address }}</div>
+                  {% endif %}
+                </div>
+              </div>
+            </td>
+            <td class="tabular-nums">{{ cust.phone }}</td>
+            <td class="text-muted">{{ cust.email or '—' }}</td>
+            <td class="text-end tabular-nums">
+              <span class="badge bg-light text-dark border">{{ cust.orders_count }}</span>
+            </td>
+            <td class="text-end fw-bold text-primary tabular-nums">{{ currency }}{{ "{:,.2f}".format(cust.total_spent) }}</td>
+            <td class="text-end">
+              <div class="d-inline-flex gap-1">
+                <a href="{{ url_for('customers.detail', customer_id=cust.id) }}" class="btn btn-icon btn-soft" data-bs-toggle="tooltip" title="Purchase History">
+                  <i class="bi bi-clock-history"></i>
+                </a>
+                <a href="{{ url_for('customers.edit', customer_id=cust.id) }}" class="btn btn-icon btn-soft" data-bs-toggle="tooltip" title="Edit Customer">
+                  <i class="bi bi-pencil"></i>
+                </a>
+                <button type="button"
+                        class="btn btn-icon btn-outline-danger"
+                        data-bs-toggle="tooltip"
+                        title="Delete Customer"
+                        data-delete-url="{{ url_for('customers.delete', customer_id=cust.id) }}"
+                        data-delete-name="{{ cust.name }}">
+                  <i class="bi bi-trash3"></i>
+                </button>
+              </div>
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="6" class="empty-state">
+              <div class="empty-state-icon"><i class="bi bi-people"></i></div>
+              <h6 class="fw-bold mb-1">No customers found</h6>
+              <p class="text-muted small mb-3">Add your first customer to link invoices and track lifetime purchases.</p>
+              <a href="{{ url_for('customers.create') }}" class="btn btn-primary btn-sm">Add Customer</a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

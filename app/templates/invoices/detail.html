@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}Invoice {{ sale.invoice_number }}{% endblock %}
+{% block page_title %}{{ sale.invoice_number }}{% endblock %}
+
+{% block content %}
+<div class="page-header no-print">
+  <div>
+    <h2 class="page-header-title">Invoice {{ sale.invoice_number }}</h2>
+    <p class="page-header-subtitle">Issued {{ sale.sale_date.strftime('%B %d, %Y at %H:%M UTC') }} &middot; {{ sale.payment_method }}</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('invoices.index') }}" class="btn btn-soft">
+      <i class="bi bi-arrow-left me-1"></i>All Invoices
+    </a>
+    {% if sale.has_returnable_items %}
+      <a href="{{ url_for('invoices.process_return', sale_id=sale.id) }}" class="btn btn-soft">
+        <i class="bi bi-arrow-return-left me-1"></i>Process Return
+      </a>
+    {% endif %}
+    <a href="{{ url_for('invoices.print_view', sale_id=sale.id) }}" target="_blank" class="btn btn-soft">
+      <i class="bi bi-printer me-1"></i>Print View
+    </a>
+    <button type="button" onclick="window.print()" class="btn btn-soft">
+      <i class="bi bi-printer-fill me-1"></i>Quick Print
+    </button>
+    <a href="{{ url_for('invoices.download_pdf', sale_id=sale.id) }}" class="btn btn-primary">
+      <i class="bi bi-file-earmark-pdf me-1"></i>Download PDF
+    </a>
+  </div>
+</div>
+
+<div class="saas-card mx-auto" style="max-width: 880px;">
+  <!-- Navy Invoice Banner -->
+  <div class="p-4 text-white" style="background: linear-gradient(135deg, #0b1120 0%, #0f172a 100%); border-radius: 14px 14px 0 0;">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+      <div>
+        <h3 class="fw-bold mb-1">{{ settings.business_name }}</h3>
+        <div class="text-white-50 small">{{ settings.business_tagline }}</div>
+      </div>
+      <div class="text-md-end">
+        <span class="badge bg-success bg-opacity-25 text-white border border-success border-opacity-50 mb-1">
+          {{ sale.payment_status|upper }}
+        </span>
+        <div class="fs-4 fw-bold tabular-nums">{{ sale.invoice_number }}</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="saas-card-body p-4">
+    <!-- Addresses & Meta -->
+    <div class="row g-4 mb-4 pb-3 border-bottom">
+      <div class="col-md-6">
+        <div class="text-uppercase small fw-bold text-muted mb-1">From</div>
+        <div class="fw-semibold">{{ settings.business_name }}</div>
+        <div class="text-muted small">{{ settings.business_address }}</div>
+        <div class="text-muted small">Phone: {{ settings.business_phone }} &middot; {{ settings.business_email }}</div>
+        {% if settings.tax_id %}
+          <div class="text-muted small">Tax ID: {{ settings.tax_id }}</div>
+        {% endif %}
+      </div>
+      <div class="col-md-6 text-md-end">
+        <div class="text-uppercase small fw-bold text-muted mb-1">Bill To</div>
+        <div class="fw-semibold">{{ sale.customer.name if sale.customer else sale.customer_name_snapshot }}</div>
+        {% if sale.customer %}
+          <div class="text-muted small">{{ sale.customer.phone }}</div>
+          {% if sale.customer.email %}<div class="text-muted small">{{ sale.customer.email }}</div>{% endif %}
+          {% if sale.customer.address %}<div class="text-muted small">{{ sale.customer.address }}</div>{% endif %}
+        {% endif %}
+        <div class="mt-2 small tabular-nums">
+          <span class="text-muted">Date:</span> <strong>{{ sale.sale_date.strftime('%Y-%m-%d %H:%M UTC') }}</strong><br>
+          <span class="text-muted">Payment:</span> <strong>{{ sale.payment_method }}</strong>
+        </div>
+      </div>
+    </div>
+
+    <!-- Line Items -->
+    <div class="table-responsive mb-4">
+      <table class="table table-saas">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>SKU</th>
+            <th>Product</th>
+            <th class="text-end">Qty</th>
+            <th class="text-end">Unit Price</th>
+            <th class="text-end">Line Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in sale.items %}
+            <tr>
+              <td class="text-muted tabular-nums">{{ loop.index }}</td>
+              <td><span class="sku-badge">{{ item.product_sku }}</span></td>
+              <td class="fw-semibold">{{ item.product_name }}</td>
+              <td class="text-end tabular-nums">{{ item.quantity }}</td>
+              <td class="text-end tabular-nums">{{ currency }}{{ "{:,.2f}".format(item.unit_price) }}</td>
+              <td class="text-end fw-bold tabular-nums">{{ currency }}{{ "{:,.2f}".format(item.line_total) }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Summary -->
+    <div class="row justify-content-end">
+      <div class="col-md-5">
+        <div class="bg-light rounded-3 p-3 border">
+          <div class="d-flex justify-content-between mb-2">
+            <span class="text-muted">Subtotal</span>
+            <span class="fw-semibold tabular-nums">{{ currency }}{{ "{:,.2f}".format(sale.subtotal) }}</span>
+          </div>
+          {% if sale.discount_amount > 0 %}
+            <div class="d-flex justify-content-between mb-2">
+              <span class="text-muted">Discount</span>
+              <span class="text-danger fw-semibold tabular-nums">-{{ currency }}{{ "{:,.2f}".format(sale.discount_amount) }}</span>
+            </div>
+          {% endif %}
+          {% if sale.tax_amount > 0 %}
+            <div class="d-flex justify-content-between mb-2">
+              <span class="text-muted">Tax</span>
+              <span class="fw-semibold tabular-nums">{{ currency }}{{ "{:,.2f}".format(sale.tax_amount) }}</span>
+            </div>
+          {% endif %}
+          <div class="d-flex justify-content-between border-top pt-2 mt-2">
+            <span class="fw-bold fs-6">Total Amount</span>
+            <span class="fw-bold fs-5 text-primary tabular-nums">{{ currency }}{{ "{:,.2f}".format(sale.total_amount) }}</span>
+          </div>
+          {% if sale.returned_total > 0 %}
+            <div class="d-flex justify-content-between mt-2 small text-danger">
+              <span>Returned / Refunded</span>
+              <span class="fw-semibold tabular-nums">-{{ currency }}{{ "{:,.2f}".format(sale.returned_total) }}</span>
+            </div>
+            <div class="d-flex justify-content-between border-top pt-2 mt-2">
+              <span class="fw-bold small">Net Retained Total</span>
+              <span class="fw-bold tabular-nums">{{ currency }}{{ "{:,.2f}".format(sale.net_total) }}</span>
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    {% if sale.returns %}
+      <div class="mt-4 pt-3 border-top">
+        <h6 class="fw-bold small text-uppercase text-muted mb-2">Processed Returns</h6>
+        <div class="table-responsive">
+          <table class="table table-sm table-saas">
+            <thead>
+              <tr>
+                <th>Return #</th>
+                <th>Date</th>
+                <th>Reason</th>
+                <th>Refund Method</th>
+                <th class="text-end">Refund Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for ret in sale.returns %}
+                <tr>
+                  <td class="fw-semibold tabular-nums">{{ ret.return_number }}</td>
+                  <td class="text-muted small tabular-nums">{{ ret.return_date.strftime('%Y-%m-%d %H:%M') }}</td>
+                  <td class="small">{{ ret.reason }}</td>
+                  <td><span class="badge bg-light text-dark border">{{ ret.refund_method }}</span></td>
+                  <td class="text-end fw-bold text-danger tabular-nums">-{{ currency }}{{ "{:,.2f}".format(ret.total_refund) }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    {% endif %}
+
+    {% if sale.notes %}
+      <div class="mt-4 pt-3 border-top small text-muted">
+        <strong>Notes:</strong> {{ sale.notes }}
+      </div>
+    {% endif %}
+
+    <div class="mt-4 pt-3 border-top text-center text-muted small">
+      {{ settings.invoice_footer }}
+    </div>
+  </div>
+</div>
+{% endblock %}

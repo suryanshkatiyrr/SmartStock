@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Sales History{% endblock %}
+{% block page_title %}Sales &amp; Billing{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Sales &amp; Transactions</h2>
+    <p class="page-header-subtitle">Review completed orders, payment methods, and issued customer invoices.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('invoices.index') }}" class="btn btn-soft">
+      <i class="bi bi-receipt-cutoff me-1"></i>All Invoices
+    </a>
+    <a href="{{ url_for('sales.new') }}" class="btn btn-primary">
+      <i class="bi bi-cart-plus me-1"></i>New Sale
+    </a>
+  </div>
+</div>
+
+<div class="saas-card mb-4">
+  <div class="saas-card-body">
+    <form method="GET" action="{{ url_for('sales.index') }}" class="row g-2 align-items-end">
+      <div class="col-md-5">
+        <label class="form-label">Search Sales</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi bi-search"></i></span>
+          <input type="text" name="q" value="{{ search }}" class="form-control" placeholder="Invoice number or customer name...">
+        </div>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Payment Method</label>
+        <select name="payment_method" class="form-select">
+          <option value="">All Methods</option>
+          {% for m in ['Cash', 'Card', 'Bank Transfer', 'Mobile Pay'] %}
+            <option value="{{ m }}" {% if payment_method == m %}selected{% endif %}>{{ m }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3 d-flex gap-2">
+        <button type="submit" class="btn btn-primary flex-grow-1">Filter</button>
+        {% if search or payment_method %}
+          <a href="{{ url_for('sales.index') }}" class="btn btn-soft">Reset</a>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="saas-card">
+  <div class="saas-card-header">
+    <div>
+      <h6 class="fw-bold mb-0">Recorded Sales ({{ sales|length }})</h6>
+      <small class="text-muted">Click any invoice number to view, print, or export PDF</small>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-saas">
+      <thead>
+        <tr>
+          <th>Invoice #</th>
+          <th>Date &amp; Time</th>
+          <th>Customer</th>
+          <th class="text-end">Items</th>
+          <th>Payment</th>
+          <th class="text-end">Discount</th>
+          <th class="text-end">Total</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for sale in sales %}
+          <tr>
+            <td>
+              <a href="{{ url_for('invoices.detail', sale_id=sale.id) }}" class="fw-bold text-decoration-none tabular-nums">
+                {{ sale.invoice_number }}
+              </a>
+            </td>
+            <td class="text-muted small tabular-nums">{{ sale.sale_date.strftime('%Y-%m-%d %H:%M') }}</td>
+            <td class="fw-medium">{{ sale.customer_name_snapshot }}</td>
+            <td class="text-end tabular-nums">{{ sale.item_count }} unit{% if sale.item_count != 1 %}s{% endif %}</td>
+            <td><span class="badge bg-light text-dark border fw-medium">{{ sale.payment_method }}</span></td>
+            <td class="text-end text-muted tabular-nums">{{ currency }}{{ "{:,.2f}".format(sale.discount_amount) }}</td>
+            <td class="text-end fw-bold tabular-nums">{{ currency }}{{ "{:,.2f}".format(sale.total_amount) }}</td>
+            <td class="text-end">
+              <div class="d-inline-flex gap-1">
+                <a href="{{ url_for('invoices.detail', sale_id=sale.id) }}" class="btn btn-icon btn-soft" data-bs-toggle="tooltip" title="View Invoice">
+                  <i class="bi bi-eye"></i>
+                </a>
+                <a href="{{ url_for('invoices.print_view', sale_id=sale.id) }}" target="_blank" class="btn btn-icon btn-soft" data-bs-toggle="tooltip" title="Print Invoice">
+                  <i class="bi bi-printer"></i>
+                </a>
+                <a href="{{ url_for('invoices.download_pdf', sale_id=sale.id) }}" class="btn btn-icon btn-outline-primary" data-bs-toggle="tooltip" title="Download PDF">
+                  <i class="bi bi-file-earmark-pdf"></i>
+                </a>
+              </div>
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="8" class="empty-state">
+              <div class="empty-state-icon"><i class="bi bi-cart-check"></i></div>
+              <h6 class="fw-bold mb-1">No sales found</h6>
+              <p class="text-muted small mb-3">Create a new sale in the Point of Sale to generate your first invoice.</p>
+              <a href="{{ url_for('sales.new') }}" class="btn btn-primary btn-sm">Open Point of Sale</a>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
