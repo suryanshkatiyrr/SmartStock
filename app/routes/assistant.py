@@ -1,4 +1,4 @@
-from flask import Blueprint, abort, jsonify, render_template, request
+from flask import Blueprint, jsonify, redirect, request, url_for
 from flask_login import current_user, login_required
 
 from app.assistant_service import (
@@ -22,30 +22,8 @@ assistant_bp = Blueprint("assistant", __name__, url_prefix="/assistant")
 @login_required
 @require_permission("assistant.use")
 def index():
-    org_id = get_current_org_id()
-    requested_conv_id = request.args.get("conversation_id", type=int)
-    lang = get_user_assistant_language(current_user.id)
-
-    try:
-        active_conv = get_or_create_conversation(
-            org_id, current_user.id, conversation_id=requested_conv_id
-        )
-    except PermissionError:
-        abort(403)
-
-    conversations = list_user_conversations(org_id, current_user.id)
-    thread = serialize_conversation_messages(org_id, current_user.id, active_conv.id, limit=100)
-    provider_status = get_ai_provider_status(lang)
-
-    return render_template(
-        "assistant/index.html",
-        active_conversation=thread["conversation"],
-        messages=thread["messages"],
-        conversations=conversations,
-        suggested_questions=SUGGESTED_QUESTIONS_BY_LANG.get(lang, SUGGESTED_QUESTIONS_BY_LANG["en"]),
-        provider_status=provider_status,
-        assistant_language=lang,
-    )
+    """Redirect legacy standalone assistant URL to the main dashboard with the global floating popup."""
+    return redirect(url_for("dashboard.index"))
 
 
 @assistant_bp.route("/api/widget/bootstrap", methods=["GET"])

@@ -62,6 +62,7 @@ INTENT_REQUIRED_PERMISSION: dict[str, str] = {
     "purchase_summary": "purchases.view",
     "expense_summary": "expenses.view",
     "reorder_suggestions": "ai.view",
+    "demand_forecast": "ai.view",
     "recommendations": "reports.view",
     "product_lookup": "inventory.view",
     "unsupported_query": "assistant.use",
@@ -232,6 +233,10 @@ def classify_intent(prompt: str, org_id: int) -> tuple[str, dict]:
 
     if any(k in q for k in ("reorder", "restock", "replenish", "order more", "what should i buy", "रीऑर्डर", "फिर से मंगवा")):
         return "reorder_suggestions", {"period": period}
+
+    if any(k in q for k in ("forecast", "demand prediction", "predict demand", "future demand", "पूर्वानुमान", "डिमांड फोरकास्ट", "मांग अनुमान", "भविष्य की मांग")):
+        horizon = 30 if ("30" in q or "month" in q or "महीने" in q) else (7 if ("7" in q or "week" in q or "सप्ताह" in q) else 15)
+        return "demand_forecast", {"horizon": horizon}
 
     if any(k in q for k in ("low demand", "slow moving", "slow-moving", "dead stock", "not selling", "declining demand", "worst", "least selling", "low performing", "कम मांग", "धीमी बिक्री", "डेड स्टॉक", "नहीं बिक")):
         return "low_demand_products", {"period": period}
@@ -1019,6 +1024,84 @@ def _build_facts_and_reply(
                 "ordered_count": len(ordered),
                 "total_purchases": float(report["total_purchases"]),
                 "unpaid_period_due": float(unpaid_total),
+            },
+            "basis": basis,
+        }
+
+    if intent == "demand_forecast":
+        horizon = int(params.get("horizon") or 15)
+        if horizon not in {7, 15, 30}:
+            horizon = 15
+        bundle = get_ai_intelligence_bundle(org_id, horizon_days=horizon)
+        fc_meta = bundle["selected_series"]["forecast_meta"]
+        total_pred = bundle["predicted_total_units"]
+        top_fc = [p for p in bundle["product_forecasts"] if p["forecast_selected"] > 0][:6]
+        if bundle["total_active_products"] == 0:
+            answer = (
+                "मांग पूर्वानुमान के लिए आपके कैटलॉग में कोई सक्रिय उत्पाद नहीं है।"
+                if lang == "hi"
+                else "Your catalog currently has no active products for demand forecasting."
+            )
+        else:
+            if lang == "hi":
+                lines = [
+                    f"AI मांग पूर्वानुमान (अगले {horizon} दिन):",
+                    f"- कुल अनुमानित मांग: {total_pred:.1f} यूनिट ({bundle['total_active_products']} सक्रिय उत्पाद)",
+                    f"- मॉडल और विश्वसनीयता: {fc_meta['method_label']} ({fc_meta['confidence']})",
+                ]
+                if top_fc:
+                    lines.append("- शीर्ष अनुमानित उत्पाद:")
+                    for item in top_fc[:5]:
+                        lines.append(
+                            f"  * {item['name']} ({item['sku']}): अनुमान {item['forecast_selected']:.1f} यूनिट | वर्तमान स्टॉक {item['current_stock']}"
+                        )
+                else:
+                    lines.append("- ऐतिहासिक बिक्री अभी सीमित है, इसलिए उत्पाद-वार मांग शून्य या कम दिख रही है।")
+                if not fc_meta.get("is_reliable"):
+                    lines.append(f"नोट: {fc_meta['reliability_note']}")
+            else:
+                lines = [
+                    f"AI Demand Forecast (Next {horizon} Days):",
+                    f"- Total Predicted Demand: {total_pred:.1f} units across {bundle['total_active_products']} active product(s)",
+                    f"- Model & Confidence: {fc_meta['method_label']} ({fc_meta['confidence']})",
+                ]
+                if top_fc:
+                    lines.append("- Top Forecasted Products:")
+                    for item in top_fc[:5]:
+                        lines.append(
+                            f"  * {item['name']} ({item['sku']}): predicted {item['forecast_selected']:.1f} units | current stock {item['current_stock']}"
+                        )
+                else:
+                    lines.append("- Historical sales are still sparse, so product-level forecasts are near 0.")
+                if not fc_meta.get("is_reliable"):
+                    lines.append(f"Note: {fc_meta['reliability_note']}")
+            answer = "\n".join(lines)
+
+        basis = (
+            [
+                {"label": "अवधि", "value": f"{horizon} दिन"},
+                {"label": "अनुमानित मांग", "value": f"{total_pred:.1f} यूनिट"},
+                {"label": "विश्वसनीयता", "value": fc_meta["confidence"]},
+            ]
+            if lang == "hi"
+            else [
+                {"label": "Horizon", "value": f"{horizon} days"},
+                {"label": "Predicted Units", "value": f"{total_pred:.1f}"},
+                {"label": "Confidence", "value": fc_meta["confidence"]},
+            ]
+        )
+        return {
+            "intent": intent,
+            "answer": answer,
+            "facts": {
+                "horizon_days": horizon,
+                "predicted_total_units": total_pred,
+                "confidence": fc_meta["confidence"],
+                "method": fc_meta["method_label"],
+                "top_forecasts": [
+                    {"sku": p["sku"], "name": p["name"], "predicted": p["forecast_selected"], "stock": p["current_stock"]}
+                    for p in top_fc[:6]
+                ],
             },
             "basis": basis,
         }

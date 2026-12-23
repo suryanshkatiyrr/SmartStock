@@ -188,11 +188,15 @@ def _seed_business_data(app):
 def test_assistant_page_and_core_business_queries(app, auth_client):
     _seed_business_data(app)
 
-    page = auth_client.get("/assistant/")
-    assert page.status_code == 200
-    assert b"AI Business Assistant" in page.data
-    assert b"assistantThreadsToggleBtn" in page.data
-    assert b"Built-In Verified Analytics Mode" in page.data
+    # Legacy standalone assistant URL redirects cleanly to dashboard with floating popup
+    page = auth_client.get("/assistant/", follow_redirects=False)
+    assert page.status_code == 302
+    assert page.headers["Location"].endswith("/dashboard")
+
+    dash = auth_client.get("/")
+    assert dash.status_code == 200
+    assert b"SmartStock AI Assistant" in dash.data
+    assert b'id="ssChatLauncher"' in dash.data
 
     queries = [
         ("What were my total sales this month?", "sales_summary", "225.00"),
@@ -206,6 +210,7 @@ def test_assistant_page_and_core_business_queries(app, auth_client):
         ("Compare this month with last month.", "compare_months", "120.00"),
         ("Which products should I reorder?", "reorder_suggestions", "USB-C Cable"),
         ("Give me business improvement recommendations.", "recommendations", "Basis:"),
+        ("What is my AI demand forecast for next 15 days?", "demand_forecast", "AI Demand Forecast"),
         ("How is Wireless Keyboard selling?", "product_lookup", "Wireless Keyboard"),
         ("Show me expenses this month.", "expense_summary", "40.00"),
         ("Show purchase orders this month.", "purchase_summary", "200.00"),
@@ -548,14 +553,15 @@ def test_floating_widget_rendered_across_pages_and_no_sidebar_link(app, auth_cli
     assert login_page.status_code == 200
     assert b"ssChatRoot" not in login_page.data
 
-    # Authenticated dashboard & inventory pages include floating widget without sidebar AI Assistant entry
-    for url in ("/", "/products/", "/reports/"):
+    # Authenticated dashboard & operational pages include floating widget without sidebar AI Assistant entry
+    for url in ("/", "/products/", "/reports/", "/ai/", "/settings/"):
         resp = auth_client.get(url)
         assert resp.status_code == 200
         assert b'id="ssChatRoot"' in resp.data
         assert b'id="ssChatLauncher"' in resp.data
         assert b'id="ssChatWidget"' in resp.data
         assert b'id="ssChatMinimizeBtn"' in resp.data
+        assert b'id="ssChatMaximizeBtn"' in resp.data
         assert b'id="ssChatCloseBtn"' in resp.data
         assert b'id="ssChatClearBtn"' in resp.data
         assert b'id="ssChatLanguage"' in resp.data
@@ -608,6 +614,7 @@ def test_assistant_language_selector_persistence_and_strict_enforcement(app, aut
         ("किन उत्पादों का स्टॉक कम है?", "low_or_out_of_stock", "स्टॉक चेतावनी"),
         ("सबसे ज्यादा बिकने वाले उत्पाद कौन से हैं?", "top_products", "सबसे ज्यादा बिकने वाले उत्पाद"),
         ("मेरा अनुमानित सकल लाभ कितना है?", "gross_profit", "अनुमानित सकल लाभ"),
+        ("अगले 15 दिनों की मांग का पूर्वानुमान दिखाओ", "demand_forecast", "AI मांग पूर्वानुमान"),
     ]
     for q, exp_intent, exp_hi in hi_prompts:
         r = auth_client.post("/assistant/api/chat", json={"message": q, "language": "hi"}).get_json()
@@ -624,13 +631,15 @@ def test_assistant_language_selector_persistence_and_strict_enforcement(app, aut
     assert cross_hi["language"] == "hi"
     assert "कुल बिक्री" in cross_hi["assistant_message"]["content"]
 
-    # Language lock: Hindi input while English is active replies strictly in English
+    # Language lock & no auto-switch: Hindi message while English is active keeps EN active and answers in English
+    assert auth_client.post("/assistant/api/preferences", json={"language": "en"}).status_code == 200
     cross_en = auth_client.post(
         "/assistant/api/chat",
-        json={"message": "इस महीने मेरी कुल बिक्री कितनी है?", "language": "en"},
+        json={"message": "इस महीने मेरी कुल बिक्री कितनी है?"},
     ).get_json()
     assert cross_en["language"] == "en"
     assert "Total Revenue" in cross_en["assistant_message"]["content"]
+    assert auth_client.get("/assistant/api/preferences").get_json()["language"] == "en"
 
     # Verify external LLM system instructions enforce active language
     captured_prompts = []

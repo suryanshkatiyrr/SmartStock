@@ -294,7 +294,7 @@
     </div>
   </div>
 
-  {% if current_user.is_authenticated and can('assistant.use') and request.blueprint != 'assistant' %}
+  {% if current_user.is_authenticated and can('assistant.use') %}
   <!-- Floating SmartStock AI Assistant Widget -->
   <div id="ssChatRoot"
        class="ss-chat-root no-print"
@@ -335,6 +335,9 @@
           </button>
           <button type="button" class="ss-chat-icon-btn" id="ssChatMinimizeBtn" title="Minimize" aria-label="Minimize">
             <i class="bi bi-dash-lg"></i>
+          </button>
+          <button type="button" class="ss-chat-icon-btn" id="ssChatMaximizeBtn" title="Maximize" aria-label="Maximize">
+            <i class="bi bi-fullscreen"></i>
           </button>
           <button type="button" class="ss-chat-icon-btn" id="ssChatCloseBtn" title="Close" aria-label="Close">
             <i class="bi bi-x-lg"></i>
@@ -379,7 +382,7 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <script src="{{ url_for('static', filename='js/main.js') }}"></script>
-  {% if current_user.is_authenticated and can('assistant.use') and request.blueprint != 'assistant' %}
+  {% if current_user.is_authenticated and can('assistant.use') %}
   <script src="{{ url_for('static', filename='js/assistant_widget.js') }}"></script>
   {% endif %}
   {% block scripts %}{% endblock %}

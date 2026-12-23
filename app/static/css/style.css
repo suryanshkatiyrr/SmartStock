@@ -1282,7 +1282,7 @@ body {
   background: #ffffff;
   border: 1px solid var(--ss-border);
   border-radius: 18px;
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22), 0 4px 14px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18), 0 4px 14px rgba(37, 99, 235, 0.08);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1291,7 +1291,7 @@ body {
   pointer-events: none;
   transform: translateY(18px) scale(0.96);
   transform-origin: bottom right;
-  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s ease;
+  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), width 0.22s ease, max-height 0.22s ease, visibility 0.22s ease;
 }
 
 .ss-chat-widget.open {
@@ -1305,12 +1305,17 @@ body {
   max-height: 62px;
 }
 
+.ss-chat-widget.maximized {
+  width: min(680px, calc(100vw - 48px));
+  max-height: min(82vh, calc(100vh - 48px));
+}
+
 .ss-chat-widget.minimized .ss-chat-body {
   display: none;
 }
 
 .ss-chat-header {
-  background: linear-gradient(135deg, #0b1120 0%, #1e3a8a 100%);
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%);
   color: #ffffff;
   padding: 0.72rem 0.85rem;
   display: flex;
@@ -1411,6 +1416,10 @@ body {
   flex: 1;
   min-height: 0;
   height: 500px;
+}
+
+.ss-chat-widget.maximized .ss-chat-body {
+  height: min(72vh, calc(100vh - 110px));
 }
 
 .ss-chat-status {

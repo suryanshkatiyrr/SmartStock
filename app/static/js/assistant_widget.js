@@ -19,6 +19,7 @@
   const langSelectEl = document.getElementById("ssChatLanguage");
   const clearBtn = document.getElementById("ssChatClearBtn");
   const minBtn = document.getElementById("ssChatMinimizeBtn");
+  const maxBtn = document.getElementById("ssChatMaximizeBtn");
   const closeBtn = document.getElementById("ssChatCloseBtn");
   const statusBannerEl = document.getElementById("ssChatStatusBanner");
   const suggestionsLabelEl = document.getElementById("ssChatSuggestionsLabel");
@@ -38,7 +39,9 @@
       subtitle: "Live business insights",
       clearTitle: "Clear conversation",
       minimizeTitle: "Minimize",
-      restoreTitle: "Expand",
+      restoreTitle: "Restore",
+      maximizeTitle: "Maximize",
+      restoreSizeTitle: "Restore size",
       closeTitle: "Close",
       tryAsking: "Try asking:",
       placeholder: "Ask about sales, stock, or profit...",
@@ -64,7 +67,9 @@
       subtitle: "लाइव व्यवसाय विश्लेषण",
       clearTitle: "चैट साफ़ करें",
       minimizeTitle: "छोटा करें",
-      restoreTitle: "बड़ा करें",
+      restoreTitle: "वापस खोलें",
+      maximizeTitle: "बड़ा करें",
+      restoreSizeTitle: "सामान्य आकार",
       closeTitle: "बंद करें",
       tryAsking: "ये सवाल पूछें:",
       placeholder: "बिक्री, स्टॉक या लाभ के बारे में पूछें...",
@@ -93,6 +98,7 @@
   let busy = false;
   let isOpen = false;
   let isMinimized = false;
+  let isMaximized = false;
   let cachedMessages = [];
   let suggestionsByLang = {
     en: UI_COPY.en.suggestions,
@@ -242,6 +248,19 @@
       const mLabel = isMinimized ? copy.restoreTitle : copy.minimizeTitle;
       minBtn.title = mLabel;
       minBtn.setAttribute("aria-label", mLabel);
+      const minIcon = minBtn.querySelector("i");
+      if (minIcon) {
+        minIcon.className = isMinimized ? "bi bi-chevron-up" : "bi bi-dash-lg";
+      }
+    }
+    if (maxBtn) {
+      const xLabel = isMaximized ? copy.restoreSizeTitle : copy.maximizeTitle;
+      maxBtn.title = xLabel;
+      maxBtn.setAttribute("aria-label", xLabel);
+      const maxIcon = maxBtn.querySelector("i");
+      if (maxIcon) {
+        maxIcon.className = isMaximized ? "bi bi-fullscreen-exit" : "bi bi-fullscreen";
+      }
     }
     if (closeBtn) {
       closeBtn.title = copy.closeTitle;
@@ -253,6 +272,8 @@
     renderSuggestions();
     if (cachedMessages.length === 0) {
       renderEmptyState();
+    } else {
+      renderMessages(cachedMessages);
     }
   }
 
@@ -297,17 +318,19 @@
     try {
       sessionStorage.setItem(
         "ss_chat_ui",
-        JSON.stringify({ open: isOpen, minimized: isMinimized })
+        JSON.stringify({ open: isOpen, minimized: isMinimized, maximized: isMaximized })
       );
     } catch (_e) {}
   }
 
-  function openWidget(minimizedState) {
+  function openWidget(minimizedState, maximizedState) {
     isOpen = true;
     isMinimized = Boolean(minimizedState);
+    isMaximized = Boolean(maximizedState) && !isMinimized;
     if (widgetEl) {
       widgetEl.classList.add("open");
       widgetEl.classList.toggle("minimized", isMinimized);
+      widgetEl.classList.toggle("maximized", isMaximized);
       widgetEl.setAttribute("aria-hidden", "false");
     }
     if (launcherBtn) {
@@ -326,8 +349,9 @@
   function closeWidget() {
     isOpen = false;
     isMinimized = false;
+    isMaximized = false;
     if (widgetEl) {
-      widgetEl.classList.remove("open", "minimized");
+      widgetEl.classList.remove("open", "minimized", "maximized");
       widgetEl.setAttribute("aria-hidden", "true");
     }
     if (launcherBtn) {
@@ -340,12 +364,36 @@
   function toggleMinimize() {
     if (!isOpen) return;
     isMinimized = !isMinimized;
+    if (isMinimized) {
+      isMaximized = false;
+    }
     if (widgetEl) {
       widgetEl.classList.toggle("minimized", isMinimized);
+      widgetEl.classList.toggle("maximized", isMaximized);
     }
     applyLocalization();
     saveUiState();
     if (!isMinimized && inputEl) {
+      scrollToBottom();
+      inputEl.focus();
+    }
+  }
+
+  function toggleMaximize() {
+    if (!isOpen) return;
+    if (isMinimized) {
+      isMinimized = false;
+      isMaximized = true;
+    } else {
+      isMaximized = !isMaximized;
+    }
+    if (widgetEl) {
+      widgetEl.classList.toggle("minimized", isMinimized);
+      widgetEl.classList.toggle("maximized", isMaximized);
+    }
+    applyLocalization();
+    saveUiState();
+    if (inputEl) {
       scrollToBottom();
       inputEl.focus();
     }
@@ -474,6 +522,12 @@
       toggleMinimize();
     });
   }
+  if (maxBtn) {
+    maxBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      toggleMaximize();
+    });
+  }
   if (headerEl) {
     headerEl.addEventListener("click", function (e) {
       if (isMinimized && !e.target.closest("button, select")) {
@@ -502,7 +556,7 @@
   try {
     const saved = JSON.parse(sessionStorage.getItem("ss_chat_ui") || "null");
     if (saved && saved.open) {
-      openWidget(Boolean(saved.minimized));
+      openWidget(Boolean(saved.minimized), Boolean(saved.maximized));
     }
   } catch (_e) {}
 })();
