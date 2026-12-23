@@ -113,7 +113,7 @@
     </div>
 
     <!-- Restock Watchlist -->
-    <div class="saas-card">
+    <div class="saas-card mb-4">
       <div class="saas-card-header">
         <h6 class="fw-bold mb-0">Stock Alerts Watchlist</h6>
         <span class="badge bg-warning-subtle text-warning-emphasis rounded-pill">{{ (out_of_stock|length) + (low_stock|length) }}</span>
@@ -125,7 +125,7 @@
               <div class="fw-semibold small">{{ item.name }}</div>
               <div class="text-muted tabular-nums" style="font-size: 0.76rem;">
                 <span class="sku-badge" style="font-size: 0.68rem;">{{ item.sku }}</span>
-                &middot; Qty: <strong class="{% if item.quantity == 0 %}text-danger{% else %}text-warning-emphasis{% endif %}">{{ item.quantity }}</strong> / {{ item.min_stock_level }}
+                &middot; Qty: <strong class="{% if item.quantity == 0 %}text-danger{% else %}text-warning-emphasis{% endif %}">{{ item.quantity }} {{ item.unit }}</strong> / {{ item.min_stock_level }}
               </div>
             </div>
             <a href="{{ url_for('purchases.new', product_id=item.id) }}" class="btn btn-sm btn-outline-primary">Receive PO</a>
@@ -138,6 +138,31 @@
               <span class="text-success"><i class="bi bi-check-circle me-1"></i>No active stock alerts.</span>
             {% endif %}
           </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Batch & Expiry Alerts -->
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0"><i class="bi bi-calendar-x me-1 text-danger"></i>Expiring Batches (30d)</h6>
+        <span class="badge bg-danger-subtle text-danger rounded-pill">{{ expiring_batches|length }}</span>
+      </div>
+      <div class="list-group list-group-flush">
+        {% for b in expiring_batches[:8] %}
+          <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
+            <div>
+              <div class="fw-semibold small">{{ b.product.name }}</div>
+              <div class="text-muted tabular-nums" style="font-size: 0.76rem;">
+                Batch <code>{{ b.batch_number }}</code> &middot; {{ b.quantity }} {{ b.product.unit }}
+              </div>
+            </div>
+            <span class="badge {% if b.expiry_date < today_date %}bg-danger text-white{% else %}bg-warning-subtle text-warning-emphasis{% endif %} tabular-nums">
+              {{ b.expiry_date.strftime('%Y-%m-%d') }}
+            </span>
+          </div>
+        {% else %}
+          <div class="p-3 text-center text-muted small">No batches expiring within 30 days.</div>
         {% endfor %}
       </div>
     </div>

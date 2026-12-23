@@ -23,6 +23,11 @@
     <form method="POST" novalidate>
       {{ form.hidden_tag() }}
       <div class="mb-3">
+        {{ form.parent_id.label(class="form-label") }}
+        {{ form.parent_id(class="form-select") }}
+        {% for err in form.parent_id.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+      </div>
+      <div class="mb-3">
         {{ form.name.label(class="form-label") }}
         {{ form.name(class="form-control" ~ (" is-invalid" if form.name.errors else "")) }}
         {% for err in form.name.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}

@@ -1,13 +1,14 @@
 from urllib.parse import urlsplit
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy import or_
 
 from app.extensions import limiter
 from app.forms import LoginForm, RegisterForm
-from app.models import StoreSetting, User, db
+from app.models import Organization, OrganizationMember, StoreSetting, User, db
 from app.services import log_audit_event
+from app.tenancy import _slugify, get_current_membership
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -38,10 +39,14 @@ def login():
                 flash("Your account has been deactivated. Contact support.", "danger")
                 return render_template("auth/login.html", form=form)
             login_user(user, remember=form.remember_me.data)
+            membership = get_current_membership()
+            if membership:
+                session["active_org_id"] = membership.organization_id
             log_audit_event(
                 action="auth.login.success",
                 entity_type="user",
                 user_id=user.id,
+                organization_id=membership.organization_id if membership else None,
                 entity_id=user.id,
                 details=f"User {user.username} signed in",
                 commit=True,
@@ -102,8 +107,26 @@ def register():
             db.session.add(user)
             db.session.flush()
 
+            org = Organization(
+                name=shop_name[:150],
+                slug=_slugify(shop_name),
+                owner_id=user.id,
+                is_active=True,
+            )
+            db.session.add(org)
+            db.session.flush()
+
+            db.session.add(
+                OrganizationMember(
+                    organization_id=org.id,
+                    user_id=user.id,
+                    role="owner",
+                    is_active=True,
+                )
+            )
             store_setting = StoreSetting(
                 user_id=user.id,
+                organization_id=org.id,
                 business_name=shop_name,
                 business_email=email,
             )
@@ -112,11 +135,13 @@ def register():
                 action="auth.register",
                 entity_type="user",
                 user_id=user.id,
+                organization_id=org.id,
                 entity_id=user.id,
                 details=f"Registered user {user.username} ({shop_name})",
             )
             db.session.commit()
 
+            session["active_org_id"] = org.id
             login_user(user)
             flash("Shop account created successfully! Welcome to SmartStock.", "success")
             return redirect(url_for("dashboard.index"))
@@ -129,11 +154,13 @@ def register():
 def logout():
     uid = current_user.id
     uname = current_user.username
+    org_id = session.pop("active_org_id", None)
     logout_user()
     log_audit_event(
         action="auth.logout",
         entity_type="user",
         user_id=uid,
+        organization_id=org_id,
         entity_id=uid,
         details=f"User {uname} signed out",
         commit=True,

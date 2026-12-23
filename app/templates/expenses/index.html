@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}Expenses{% endblock %}
+{% block page_title %}Expense Management{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Business Expenses</h2>
+    <p class="page-header-subtitle">{{ summary.period_label }} &middot; Track store overheads and operating costs.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('expenses.export_csv', period=summary.period, start_date=start_date, end_date=end_date, category_id=selected_category) }}" class="btn btn-soft">
+      <i class="bi bi-filetype-csv me-1"></i>Export CSV
+    </a>
+    {% if can('expenses.write') %}
+    <a href="{{ url_for('expenses.create') }}" class="btn btn-primary">
+      <i class="bi bi-plus-lg me-1"></i>Record Expense
+    </a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="filter-pill-group mb-3">
+  <a href="{{ url_for('expenses.index', period='daily') }}" class="filter-pill {% if summary.period == 'daily' %}active{% endif %}">Daily</a>
+  <a href="{{ url_for('expenses.index', period='weekly') }}" class="filter-pill {% if summary.period == 'weekly' %}active{% endif %}">Weekly</a>
+  <a href="{{ url_for('expenses.index', period='monthly') }}" class="filter-pill {% if summary.period == 'monthly' %}active{% endif %}">Monthly</a>
+  <a href="{{ url_for('expenses.index', period='all') }}" class="filter-pill {% if summary.period == 'all' %}active{% endif %}">All Time</a>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-4">
+    <div class="saas-card kpi-card">
+      <div>
+        <div class="kpi-label">Period Expenses</div>
+        <div class="kpi-value text-danger">{{ currency }}{{ "{:,.2f}".format(summary.total_amount) }}</div>
+        <div class="kpi-sub">{{ summary.count }} recorded item(s)</div>
+      </div>
+      <div class="kpi-icon kpi-icon-rose"><i class="bi bi-wallet2"></i></div>
+    </div>
+  </div>
+  <div class="col-md-8">
+    <div class="saas-card">
+      <div class="saas-card-body">
+        <form method="GET" action="{{ url_for('expenses.index') }}" class="row g-2 align-items-end">
+          <input type="hidden" name="period" value="{{ summary.period }}">
+          <div class="col-md-4">
+            <label class="form-label small">Search</label>
+            <input type="text" name="q" value="{{ search }}" class="form-control form-control-sm" placeholder="Title or ref...">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small">Category</label>
+            <select name="category_id" class="form-select form-select-sm">
+              <option value="">All Categories</option>
+              {% for c in categories %}
+                <option value="{{ c.id }}" {% if selected_category == c.id %}selected{% endif %}>{{ c.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-4 d-flex gap-1">
+            <button type="submit" class="btn btn-primary btn-sm flex-grow-1">Filter</button>
+            <a href="{{ url_for('expenses.index') }}" class="btn btn-soft btn-sm">Reset</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0">Expense Ledger ({{ pagination.total }})</h6>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-saas">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Title</th>
+              <th>Category</th>
+              <th>Method</th>
+              <th class="text-end">Amount</th>
+              <th class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for exp in expenses %}
+              <tr>
+                <td class="text-muted small tabular-nums">{{ exp.expense_date.strftime('%Y-%m-%d') }}</td>
+                <td>
+                  <div class="fw-semibold">{{ exp.title }}</div>
+                  {% if exp.reference %}<div class="text-muted small">Ref: {{ exp.reference }}</div>{% endif %}
+                </td>
+                <td>
+                  <span class="badge rounded-pill px-2 py-1" style="background-color: {{ exp.category.color }}18; color: {{ exp.category.color }}; border: 1px solid {{ exp.category.color }}33;">
+                    {{ exp.category.name }}
+                  </span>
+                </td>
+                <td><span class="badge bg-light text-dark border">{{ exp.payment_method }}</span></td>
+                <td class="text-end fw-bold text-danger tabular-nums">{{ currency }}{{ "{:,.2f}".format(exp.amount) }}</td>
+                <td class="text-end">
+                  <div class="d-inline-flex gap-1">
+                    {% if can('expenses.write') %}
+                    <a href="{{ url_for('expenses.edit', expense_id=exp.id) }}" class="btn btn-icon btn-soft" title="Edit"><i class="bi bi-pencil"></i></a>
+                    {% endif %}
+                    {% if can('expenses.delete') %}
+                    <button type="button" class="btn btn-icon btn-outline-danger" title="Delete"
+                            data-delete-url="{{ url_for('expenses.delete', expense_id=exp.id) }}"
+                            data-delete-name="{{ exp.title }}">
+                      <i class="bi bi-trash3"></i>
+                    </button>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="6" class="empty-state py-4 text-muted">No expenses recorded in this period.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% with pagination=pagination, endpoint='expenses.index' %}
+        {% include "_pagination.html" %}
+      {% endwith %}
+    </div>
+  </div>
+
+  <div class="col-lg-4 d-flex flex-column gap-4">
+    <div class="saas-card">
+      <div class="saas-card-header"><h6 class="fw-bold mb-0">By Category</h6></div>
+      <div class="list-group list-group-flush">
+        {% for row in summary.by_category %}
+          <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
+            <span class="small fw-semibold">{{ row.name }} ({{ row.count }})</span>
+            <span class="fw-bold tabular-nums">{{ currency }}{{ "{:,.2f}".format(row.total) }}</span>
+          </div>
+        {% else %}
+          <div class="p-3 text-center text-muted small">No category breakdown yet.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    {% if can('expenses.write') %}
+    <div class="saas-card">
+      <div class="saas-card-header"><h6 class="fw-bold mb-0">Add Expense Category</h6></div>
+      <div class="saas-card-body">
+        <form method="POST" action="{{ url_for('expenses.add_category') }}">
+          {{ cat_form.hidden_tag() }}
+          <div class="mb-2">
+            {{ cat_form.name.label(class="form-label small") }}
+            {{ cat_form.name(class="form-control form-control-sm", placeholder="e.g. Internet & POS") }}
+          </div>
+          <div class="mb-3">
+            {{ cat_form.color.label(class="form-label small") }}
+            <input type="color" name="color" value="#dc2626" class="form-control form-control-color form-control-sm">
+          </div>
+          <button type="submit" class="btn btn-soft btn-sm w-100">Add Category</button>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

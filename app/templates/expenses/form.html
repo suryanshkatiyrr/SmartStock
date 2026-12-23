@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">{{ title }}</h2>
+    <p class="page-header-subtitle">Record business expenses to calculate accurate net profit.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('expenses.index') }}" class="btn btn-soft"><i class="bi bi-arrow-left me-1"></i>Back to Expenses</a>
+  </div>
+</div>
+
+<div class="saas-card mx-auto" style="max-width: 680px;">
+  <div class="saas-card-header"><h6 class="fw-bold mb-0">Expense Details</h6></div>
+  <div class="saas-card-body">
+    <form method="POST" novalidate>
+      {{ form.hidden_tag() }}
+      <div class="row g-3">
+        <div class="col-md-6">
+          {{ form.expense_category_id.label(class="form-label") }}
+          {{ form.expense_category_id(class="form-select") }}
+        </div>
+        <div class="col-md-6">
+          {{ form.expense_date.label(class="form-label") }}
+          {{ form.expense_date(class="form-control", type="date") }}
+        </div>
+        <div class="col-md-8">
+          {{ form.title.label(class="form-label") }}
+          {{ form.title(class="form-control" ~ (" is-invalid" if form.title.errors else ""), placeholder="e.g. Monthly shop rent") }}
+          {% for err in form.title.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+        </div>
+        <div class="col-md-4">
+          {{ form.amount.label(class="form-label") }}
+          <div class="input-group">
+            <span class="input-group-text">{{ currency }}</span>
+            {{ form.amount(class="form-control tabular-nums", step="0.01", min="0.01") }}
+          </div>
+          {% for err in form.amount.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+        </div>
+        <div class="col-md-6">
+          {{ form.payment_method.label(class="form-label") }}
+          {{ form.payment_method(class="form-select") }}
+        </div>
+        <div class="col-md-6">
+          {{ form.reference.label(class="form-label") }}
+          {{ form.reference(class="form-control", placeholder="Bill / Voucher #") }}
+        </div>
+        <div class="col-12">
+          {{ form.notes.label(class="form-label") }}
+          {{ form.notes(class="form-control", rows="2") }}
+        </div>
+      </div>
+      <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+        <a href="{{ url_for('expenses.index') }}" class="btn btn-soft">Cancel</a>
+        <button type="submit" class="btn btn-primary px-4">Save Expense</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

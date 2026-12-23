@@ -12,8 +12,9 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.extensions import csrf, limiter, login_manager, migrate
 from app.migrations import migrate_sqlite_schema_if_needed
-from app.models import Product, StoreSetting, User, db
+from app.models import Organization, OrganizationMember, Product, ProductBatch, StoreSetting, User, db
 from app.routes import ALL_BLUEPRINTS
+from app.tenancy import get_current_membership, has_permission
 from config import DEV_DEFAULT_SECRET_KEY, config_by_name
 
 
@@ -107,26 +108,43 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
     def inject_globals():
         store = None
         alert_count = 0
+        expiring_count = 0
+        membership = None
+        org = None
         try:
             if current_user.is_authenticated:
-                store = StoreSetting.query.filter_by(user_id=current_user.id).first()
-                enable_low = store.enable_low_stock_alerts if store else True
-                enable_out = store.enable_out_of_stock_alerts if store else True
-                if enable_low and enable_out:
-                    alert_count = Product.query.filter(
-                        Product.user_id == current_user.id,
-                        Product.quantity <= Product.min_stock_level,
-                    ).count()
-                elif enable_low:
-                    alert_count = Product.query.filter(
-                        Product.user_id == current_user.id,
-                        Product.quantity > 0,
-                        Product.quantity <= Product.min_stock_level,
-                    ).count()
-                elif enable_out:
-                    alert_count = Product.query.filter(
-                        Product.user_id == current_user.id,
-                        Product.quantity <= 0,
+                membership = get_current_membership()
+                org = membership.organization if membership else None
+                if org:
+                    store = StoreSetting.query.filter_by(organization_id=org.id).first()
+                    if not store:
+                        store = StoreSetting.query.filter_by(user_id=current_user.id).first()
+                    enable_low = store.enable_low_stock_alerts if store else True
+                    enable_out = store.enable_out_of_stock_alerts if store else True
+                    if enable_low and enable_out:
+                        alert_count = Product.query.filter(
+                            Product.organization_id == org.id,
+                            Product.quantity <= Product.min_stock_level,
+                        ).count()
+                    elif enable_low:
+                        alert_count = Product.query.filter(
+                            Product.organization_id == org.id,
+                            Product.quantity > 0,
+                            Product.quantity <= Product.min_stock_level,
+                        ).count()
+                    elif enable_out:
+                        alert_count = Product.query.filter(
+                            Product.organization_id == org.id,
+                            Product.quantity <= 0,
+                        ).count()
+                    from datetime import timedelta
+
+                    soon_date = datetime.now(timezone.utc).date() + timedelta(days=30)
+                    expiring_count = ProductBatch.query.filter(
+                        ProductBatch.organization_id == org.id,
+                        ProductBatch.quantity > 0,
+                        ProductBatch.expiry_date.isnot(None),
+                        ProductBatch.expiry_date <= soon_date,
                     ).count()
         except Exception:
             pass
@@ -138,10 +156,19 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
             view_args = request.view_args or {}
             return url_for(endpoint, **{**view_args, **args})
 
+        def can(permission: str) -> bool:
+            if not membership:
+                return False
+            return has_permission(permission, role=membership.role)
+
         return {
             "store_settings": store,
+            "current_org": org,
+            "org_role": membership.role if membership else "",
+            "can": can,
             "currency": currency,
             "low_stock_badge_count": alert_count,
+            "expiring_batch_count": expiring_count,
             "current_year": datetime.now(timezone.utc).year,
             "paginate_url": paginate_url,
         }
@@ -228,12 +255,22 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
 
 
 def _schema_needs_phase1_upgrade() -> bool:
-    """Return True if core tables, users.auth_token_version, or audit_logs are missing."""
+    """Return True if any required Alembic-managed table or column is missing."""
     inspector = inspect(db.engine)
-    if not inspector.has_table("users") or not inspector.has_table("audit_logs"):
+    required_tables = (
+        "users",
+        "audit_logs",
+        "organizations",
+        "organization_members",
+        "suppliers",
+        "expenses",
+        "product_batches",
+    )
+    if any(not inspector.has_table(tbl) for tbl in required_tables):
         return True
     user_cols = {col["name"] for col in inspector.get_columns("users")}
-    return "auth_token_version" not in user_cols
+    product_cols = {col["name"] for col in inspector.get_columns("products")}
+    return "auth_token_version" not in user_cols or "barcode" not in product_cols
 
 
 def _ensure_production_schema_ready() -> None:

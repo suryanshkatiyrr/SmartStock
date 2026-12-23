@@ -6,18 +6,21 @@ from sqlalchemy import or_
 from sqlalchemy.orm import selectinload
 
 from app.models import Customer, Product, Sale
-from app.services import create_sale_transaction, get_owned_or_404, get_store_settings
+from app.services import create_sale_transaction, get_store_settings
+from app.tenancy import get_current_org_id, get_org_owned_or_404, require_permission
 
 sales_bp = Blueprint("sales", __name__, url_prefix="/sales")
 
 
 @sales_bp.route("/")
 @login_required
+@require_permission("invoices.view", "pos.sell")
 def index():
+    org_id = get_current_org_id()
     search = request.args.get("q", "").strip()
     payment_method = request.args.get("payment_method", "").strip()
 
-    query = Sale.query.filter_by(user_id=current_user.id)
+    query = Sale.query.filter_by(organization_id=org_id)
     if search:
         like_term = f"%{search}%"
         query = query.filter(
@@ -46,7 +49,9 @@ def index():
 
 @sales_bp.route("/new", methods=["GET", "POST"])
 @login_required
+@require_permission("pos.sell")
 def new():
+    org_id = get_current_org_id()
     if request.method == "POST":
         if request.is_json:
             payload = request.get_json(silent=True)
@@ -58,7 +63,9 @@ def new():
             discount_raw = payload.get("discount_value")
             if discount_raw is None or discount_raw == "":
                 discount_raw = "0"
+            tax_raw = payload.get("tax_rate")
             payment_method = payload.get("payment_method") or "Cash"
+            payments_payload = payload.get("payments")
             notes = payload.get("notes") or ""
         else:
             product_ids = request.form.getlist("product_id[]") or request.form.getlist("product_id")
@@ -71,15 +78,22 @@ def new():
             customer_id = request.form.get("customer_id") or None
             discount_type = request.form.get("discount_type") or "fixed"
             discount_raw = request.form.get("discount_value") or "0"
+            tax_raw = request.form.get("tax_rate")
             payment_method = request.form.get("payment_method") or "Cash"
+            payments_payload = None
             notes = request.form.get("notes") or ""
 
         try:
             if isinstance(discount_raw, bool):
                 raise InvalidOperation("Boolean discount")
             discount_val = Decimal(str(discount_raw))
+            parsed_tax = None
+            if tax_raw is not None and str(tax_raw).strip() != "":
+                if isinstance(tax_raw, bool):
+                    raise InvalidOperation("Boolean tax")
+                parsed_tax = Decimal(str(tax_raw))
         except (InvalidOperation, ValueError):
-            msg = "Invalid discount value entered."
+            msg = "Invalid discount or tax value entered."
             if request.is_json:
                 return jsonify({"success": False, "error": msg}), 400
             flash(msg, "danger")
@@ -92,10 +106,13 @@ def new():
             sale = create_sale_transaction(
                 items_payload=items_payload,
                 user_id=current_user.id,
+                org_id=org_id,
                 customer_id=parsed_customer_id,
                 discount_type=discount_type,
                 discount_value=discount_val,
+                tax_rate=parsed_tax,
                 payment_method=payment_method,
+                payments_payload=payments_payload,
                 notes=notes,
             )
         except ValueError as exc:
@@ -118,12 +135,12 @@ def new():
         return redirect(url_for("invoices.detail", sale_id=sale.id))
 
     products = (
-        Product.query.filter(Product.user_id == current_user.id, Product.is_active.is_(True))
+        Product.query.filter(Product.organization_id == org_id, Product.is_active.is_(True))
         .order_by(Product.name.asc())
         .all()
     )
-    customers = Customer.query.filter_by(user_id=current_user.id).order_by(Customer.name.asc()).all()
-    settings = get_store_settings(current_user.id)
+    customers = Customer.query.filter_by(organization_id=org_id).order_by(Customer.name.asc()).all()
+    settings = get_store_settings(current_user.id, org_id=org_id)
     return render_template(
         "sales/new.html",
         products=products,
@@ -134,6 +151,8 @@ def new():
 
 @sales_bp.route("/<int:sale_id>")
 @login_required
+@require_permission("invoices.view", "pos.sell")
 def detail(sale_id: int):
-    sale = get_owned_or_404(Sale, sale_id, current_user.id)
+    org_id = get_current_org_id()
+    sale = get_org_owned_or_404(Sale, sale_id, org_id)
     return redirect(url_for("invoices.detail", sale_id=sale.id))

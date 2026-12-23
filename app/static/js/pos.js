@@ -1,12 +1,17 @@
 document.addEventListener("DOMContentLoaded", () => {
-  const cfg = window.POS_CONFIG || { submitUrl: "/sales/new", currency: "$", taxRate: 0 };
+  const cfg = window.POS_CONFIG || {
+    submitUrl: "/sales/new",
+    barcodeUrl: "/products/api/barcode",
+    currency: "$",
+    taxRate: 0,
+  };
   const currency = cfg.currency;
-  const taxRate = Number(cfg.taxRate || 0);
 
   const cart = new Map();
   let activeCategory = "all";
 
   const searchInput = document.getElementById("posSearchInput");
+  const barcodeInput = document.getElementById("posBarcodeInput");
   const productTiles = document.querySelectorAll(".pos-product-tile");
   const cartBody = document.getElementById("posCartBody");
   const clearBtn = document.getElementById("clearCartBtn");
@@ -15,14 +20,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const discountTypeEl = document.getElementById("posDiscountType");
   const discountValEl = document.getElementById("posDiscountValue");
+  const taxRateEl = document.getElementById("posTaxRate");
+  const taxRateLabelEl = document.getElementById("posTaxRateLabel");
   const customerEl = document.getElementById("posCustomer");
   const paymentEl = document.getElementById("posPaymentMethod");
+  const splitPanel = document.getElementById("posSplitPanel");
+  const splitDueHint = document.getElementById("posSplitDueHint");
   const notesEl = document.getElementById("posNotes");
 
   const subtotalEl = document.getElementById("posSubtotal");
   const discountDispEl = document.getElementById("posDiscountDisplay");
   const taxDispEl = document.getElementById("posTaxDisplay");
   const totalEl = document.getElementById("posGrandTotal");
+
+  let currentGrandTotal = 0;
 
   function showError(msg) {
     if (!errorAlert) return;
@@ -51,6 +62,16 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  function updateSplitHint() {
+    if (!splitDueHint || !splitPanel || splitPanel.classList.contains("d-none")) return;
+    let paid = 0;
+    document.querySelectorAll(".split-amt").forEach((inp) => {
+      paid += Math.max(0, parseFloat(inp.value || "0") || 0);
+    });
+    const due = Math.max(0, currentGrandTotal - paid);
+    splitDueHint.textContent = `Paid: ${formatMoney(paid)} · Due (Udhaar): ${formatMoney(due)}`;
+  }
+
   function updateTotals() {
     let subtotal = 0;
     cart.forEach((item) => {
@@ -68,14 +89,20 @@ document.addEventListener("DOMContentLoaded", () => {
       discountAmt = Math.min(dVal, subtotal);
     }
 
+    let rate = taxRateEl ? parseFloat(taxRateEl.value || "0") : Number(cfg.taxRate || 0);
+    if (isNaN(rate) || rate < 0) rate = 0;
+    if (rate > 100) rate = 100;
+    if (taxRateLabelEl) taxRateLabelEl.textContent = rate.toFixed(2);
+
     const taxable = Math.max(0, subtotal - discountAmt);
-    const taxAmt = taxable * (taxRate / 100);
-    const grandTotal = taxable + taxAmt;
+    const taxAmt = taxable * (rate / 100);
+    currentGrandTotal = taxable + taxAmt;
 
     subtotalEl.textContent = formatMoney(subtotal);
     discountDispEl.textContent = `-${formatMoney(discountAmt)}`;
     taxDispEl.textContent = formatMoney(taxAmt);
-    totalEl.textContent = formatMoney(grandTotal);
+    totalEl.textContent = formatMoney(currentGrandTotal);
+    updateSplitHint();
   }
 
   function renderCart() {
@@ -84,7 +111,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <tr id="posEmptyRow">
           <td colspan="4" class="text-center text-muted py-4 small">
             <i class="bi bi-cart3 fs-4 d-block mb-1 opacity-50"></i>
-            No items selected yet. Click a product on the left.
+            No items selected yet. Click a product on the left or scan a barcode.
           </td>
         </tr>`;
       updateTotals();
@@ -98,7 +125,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <tr data-cart-id="${item.id}">
           <td>
             <div class="fw-semibold small">${item.name}</div>
-            <div class="text-muted tabular-nums" style="font-size: 0.72rem;">${item.sku} &middot; ${formatMoney(item.price)}</div>
+            <div class="text-muted tabular-nums" style="font-size: 0.72rem;">${item.sku} &middot; ${formatMoney(item.price)} / ${item.unit || "pc"}</div>
           </td>
           <td>
             <div class="input-group input-group-sm">
@@ -120,7 +147,36 @@ document.addEventListener("DOMContentLoaded", () => {
     updateTotals();
   }
 
-  // Category quick filter pills
+  function addProductToCart(prod) {
+    if (!prod || Number(prod.quantity || prod.stock) <= 0) {
+      showError(`Product '${prod?.name || "Item"}' is out of stock.`);
+      return;
+    }
+    const id = Number(prod.id);
+    const stock = Number(prod.stock !== undefined ? prod.stock : prod.quantity);
+    const existing = cart.get(id);
+
+    if (existing) {
+      if (existing.quantity >= stock) {
+        showError(`Cannot exceed available stock (${stock}) for ${existing.name}.`);
+        return;
+      }
+      existing.quantity += 1;
+    } else {
+      cart.set(id, {
+        id,
+        sku: prod.sku,
+        name: prod.name,
+        unit: prod.unit || "piece",
+        price: Number(prod.price),
+        stock,
+        quantity: 1,
+      });
+    }
+    hideError();
+    renderCart();
+  }
+
   document.querySelectorAll("[data-cat-filter]").forEach((pill) => {
     pill.addEventListener("click", () => {
       document.querySelectorAll("[data-cat-filter]").forEach((p) => p.classList.remove("active"));
@@ -130,56 +186,77 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // Payment method chips synced with #posPaymentMethod
   document.querySelectorAll("[data-payment]").forEach((chip) => {
     chip.addEventListener("click", () => {
       document.querySelectorAll("[data-payment]").forEach((c) => c.classList.remove("active"));
       chip.classList.add("active");
-      if (paymentEl) paymentEl.value = chip.getAttribute("data-payment");
+      const val = chip.getAttribute("data-payment");
+      if (paymentEl) paymentEl.value = val;
+      if (splitPanel) {
+        if (val === "Split Payment") {
+          splitPanel.classList.remove("d-none");
+          updateSplitHint();
+        } else {
+          splitPanel.classList.add("d-none");
+        }
+      }
     });
+  });
+
+  document.querySelectorAll(".split-amt").forEach((inp) => {
+    inp.addEventListener("input", updateSplitHint);
   });
 
   if (searchInput) {
     searchInput.addEventListener("input", applyProductFilters);
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
-        e.preventDefault();
-        searchInput.focus();
+  }
+
+  if (barcodeInput) {
+    barcodeInput.addEventListener("keydown", async (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const code = barcodeInput.value.trim();
+      if (!code) return;
+      try {
+        const resp = await fetch(`${cfg.barcodeUrl}?code=${encodeURIComponent(code)}`);
+        const data = await resp.json();
+        if (!resp.ok || !data.found) {
+          showError(data.error || `No active product matches '${code}'.`);
+          return;
+        }
+        addProductToCart(data.product);
+        barcodeInput.value = "";
+      } catch (err) {
+        showError("Unable to look up barcode.");
       }
     });
   }
 
-  // Add product on tile click
+  document.addEventListener("keydown", (e) => {
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    if (e.key === "/" && searchInput) {
+      e.preventDefault();
+      searchInput.focus();
+    } else if ((e.key === "b" || e.key === "B") && barcodeInput) {
+      e.preventDefault();
+      barcodeInput.focus();
+    }
+  });
+
   productTiles.forEach((tile) => {
     tile.addEventListener("click", () => {
       if (tile.classList.contains("disabled")) return;
-      hideError();
-
-      const id = Number(tile.dataset.id);
-      const stock = Number(tile.dataset.stock);
-      const existing = cart.get(id);
-
-      if (existing) {
-        if (existing.quantity >= stock) {
-          showError(`Cannot exceed available stock (${stock}) for ${existing.name}.`);
-          return;
-        }
-        existing.quantity += 1;
-      } else {
-        cart.set(id, {
-          id,
-          sku: tile.dataset.sku,
-          name: tile.dataset.name,
-          price: Number(tile.dataset.price),
-          stock,
-          quantity: 1,
-        });
-      }
-      renderCart();
+      addProductToCart({
+        id: Number(tile.dataset.id),
+        sku: tile.dataset.sku,
+        name: tile.dataset.name,
+        unit: tile.dataset.unit || "piece",
+        price: Number(tile.dataset.price),
+        stock: Number(tile.dataset.stock),
+      });
     });
   });
 
-  // Cart row controls
   cartBody.addEventListener("click", (e) => {
     const decBtn = e.target.closest(".qty-dec");
     const incBtn = e.target.closest(".qty-inc");
@@ -230,10 +307,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
   discountTypeEl.addEventListener("change", updateTotals);
   discountValEl.addEventListener("input", updateTotals);
+  if (taxRateEl) taxRateEl.addEventListener("input", updateTotals);
 
   clearBtn.addEventListener("click", () => {
     cart.clear();
     discountValEl.value = "0";
+    document.querySelectorAll(".split-amt").forEach((inp) => {
+      inp.value = "0";
+    });
     hideError();
     renderCart();
   });
@@ -246,12 +327,26 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+    const chosenMethod = paymentEl.value;
+    let payments = null;
+    if (chosenMethod === "Split Payment") {
+      payments = [];
+      document.querySelectorAll(".split-amt").forEach((inp) => {
+        const amt = parseFloat(inp.value || "0") || 0;
+        if (amt > 0) {
+          payments.push({ method: inp.dataset.method, amount: amt.toFixed(2) });
+        }
+      });
+    }
+
     const payload = {
       items: Array.from(cart.values()).map((i) => ({ product_id: i.id, quantity: i.quantity })),
       customer_id: customerEl.value || null,
       discount_type: discountTypeEl.value,
       discount_value: discountValEl.value || "0",
-      payment_method: paymentEl.value,
+      tax_rate: taxRateEl ? taxRateEl.value : cfg.taxRate,
+      payment_method: chosenMethod,
+      payments,
       notes: notesEl.value.trim(),
     };
 

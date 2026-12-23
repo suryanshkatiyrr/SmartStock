@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Batches - {{ product.name }}{% endblock %}
+{% block page_title %}Batch &amp; Expiry Tracking{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">{{ product.name }} &mdash; Batches</h2>
+    <p class="page-header-subtitle">SKU: <code>{{ product.sku }}</code> &middot; Total Stock: <strong>{{ product.quantity }} {{ product.unit }}</strong></p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('products.index') }}" class="btn btn-soft"><i class="bi bi-arrow-left me-1"></i>Catalog</a>
+    <a href="{{ url_for('inventory.index', product_id=product.id) }}" class="btn btn-soft"><i class="bi bi-layers me-1"></i>Inventory</a>
+  </div>
+</div>
+
+<div class="row g-4">
+  {% if can('inventory.write') %}
+  <div class="col-lg-4">
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0"><i class="bi bi-plus-circle me-1 text-primary"></i>Add Stock Batch</h6>
+      </div>
+      <div class="saas-card-body">
+        <form method="POST" novalidate>
+          {{ form.hidden_tag() }}
+          <div class="mb-3">
+            {{ form.batch_number.label(class="form-label") }}
+            {{ form.batch_number(class="form-control" ~ (" is-invalid" if form.batch_number.errors else ""), placeholder="e.g. LOT-2026-A") }}
+            {% for err in form.batch_number.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+          </div>
+          <div class="mb-3">
+            {{ form.expiry_date.label(class="form-label") }}
+            {{ form.expiry_date(class="form-control", type="date") }}
+          </div>
+          <div class="mb-3">
+            {{ form.quantity.label(class="form-label") }}
+            {{ form.quantity(class="form-control tabular-nums", min="1") }}
+            {% for err in form.quantity.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+          </div>
+          <div class="mb-4">
+            {{ form.cost_price.label(class="form-label") }}
+            <div class="input-group">
+              <span class="input-group-text">{{ currency }}</span>
+              {{ form.cost_price(class="form-control tabular-nums", step="0.01", min="0") }}
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary w-100">Add Batch to Stock</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="{% if can('inventory.write') %}col-lg-8{% else %}col-12{% endif %}">
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0">Recorded Batches ({{ batches|length }})</h6>
+        <small class="text-muted">Sales automatically deduct earliest-expiring stock (FEFO)</small>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-saas">
+          <thead>
+            <tr>
+              <th>Batch #</th>
+              <th>Expiry Date</th>
+              <th class="text-end">Unit Cost</th>
+              <th class="text-end">Remaining Qty</th>
+              <th>Added</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for b in batches %}
+              <tr>
+                <td><span class="sku-badge">{{ b.batch_number }}</span></td>
+                <td class="tabular-nums">{{ b.expiry_date.strftime('%Y-%m-%d') if b.expiry_date else 'No expiry' }}</td>
+                <td class="text-end tabular-nums">{{ currency }}{{ "{:,.2f}".format(b.cost_price) }}</td>
+                <td class="text-end fw-bold tabular-nums">{{ b.quantity }} {{ product.unit }}</td>
+                <td class="text-muted small tabular-nums">{{ b.created_at.strftime('%Y-%m-%d') }}</td>
+              </tr>
+            {% else %}
+              <tr>
+                <td colspan="5" class="empty-state py-4 text-muted">No batches recorded for this product yet.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

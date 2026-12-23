@@ -6,21 +6,19 @@ from sqlalchemy import or_
 from sqlalchemy.orm import selectinload
 
 from app.models import Sale
-from app.services import (
-    generate_invoice_pdf,
-    get_owned_or_404,
-    get_store_settings,
-    process_sale_return,
-)
+from app.services import generate_invoice_pdf, get_store_settings, process_sale_return
+from app.tenancy import get_current_org_id, get_org_owned_or_404, require_permission
 
 invoices_bp = Blueprint("invoices", __name__, url_prefix="/invoices")
 
 
 @invoices_bp.route("/")
 @login_required
+@require_permission("invoices.view", "pos.sell")
 def index():
+    org_id = get_current_org_id()
     search = request.args.get("q", "").strip()
-    query = Sale.query.filter_by(user_id=current_user.id)
+    query = Sale.query.filter_by(organization_id=org_id)
     if search:
         like_term = f"%{search}%"
         query = query.filter(
@@ -45,25 +43,31 @@ def index():
 
 @invoices_bp.route("/<int:sale_id>")
 @login_required
+@require_permission("invoices.view", "pos.sell")
 def detail(sale_id: int):
-    sale = get_owned_or_404(Sale, sale_id, current_user.id)
-    settings = get_store_settings(current_user.id)
+    org_id = get_current_org_id()
+    sale = get_org_owned_or_404(Sale, sale_id, org_id)
+    settings = get_store_settings(current_user.id, org_id=org_id)
     return render_template("invoices/detail.html", sale=sale, settings=settings)
 
 
 @invoices_bp.route("/<int:sale_id>/print")
 @login_required
+@require_permission("invoices.view", "pos.sell")
 def print_view(sale_id: int):
-    sale = get_owned_or_404(Sale, sale_id, current_user.id)
-    settings = get_store_settings(current_user.id)
+    org_id = get_current_org_id()
+    sale = get_org_owned_or_404(Sale, sale_id, org_id)
+    settings = get_store_settings(current_user.id, org_id=org_id)
     return render_template("invoices/print.html", sale=sale, settings=settings)
 
 
 @invoices_bp.route("/<int:sale_id>/pdf")
 @login_required
+@require_permission("invoices.view", "pos.sell")
 def download_pdf(sale_id: int):
-    sale = get_owned_or_404(Sale, sale_id, current_user.id)
-    settings = get_store_settings(current_user.id)
+    org_id = get_current_org_id()
+    sale = get_org_owned_or_404(Sale, sale_id, org_id)
+    settings = get_store_settings(current_user.id, org_id=org_id)
     pdf_bytes = generate_invoice_pdf(sale, settings)
     return send_file(
         io.BytesIO(pdf_bytes),
@@ -75,9 +79,11 @@ def download_pdf(sale_id: int):
 
 @invoices_bp.route("/<int:sale_id>/return", methods=["GET", "POST"])
 @login_required
+@require_permission("invoices.return")
 def process_return(sale_id: int):
-    sale = get_owned_or_404(Sale, sale_id, current_user.id)
-    settings = get_store_settings(current_user.id)
+    org_id = get_current_org_id()
+    sale = get_org_owned_or_404(Sale, sale_id, org_id)
+    settings = get_store_settings(current_user.id, org_id=org_id)
 
     if request.method == "POST":
         if request.is_json:
@@ -102,6 +108,7 @@ def process_return(sale_id: int):
                 sale_id=sale.id,
                 items_payload=items_payload,
                 user_id=current_user.id,
+                org_id=org_id,
                 reason=reason,
                 refund_method=refund_method,
             )

@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Suppliers{% endblock %}
+{% block page_title %}Suppliers{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Supplier Directory</h2>
+    <p class="page-header-subtitle">Manage vendor profiles, purchase history, and pending supplier payables.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('purchases.index') }}" class="btn btn-soft"><i class="bi bi-truck me-1"></i>Purchases</a>
+    {% if can('suppliers.write') %}
+    <a href="{{ url_for('suppliers.create') }}" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i>Add Supplier</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="saas-card mb-4">
+  <div class="saas-card-body">
+    <form method="GET" action="{{ url_for('suppliers.index') }}" class="row g-2 align-items-end">
+      <div class="col-md-8">
+        <label class="form-label">Search Suppliers</label>
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi bi-search"></i></span>
+          <input type="text" name="q" value="{{ search }}" class="form-control" placeholder="Name, phone, email, or GST/Tax ID...">
+        </div>
+      </div>
+      <div class="col-md-4 d-flex gap-2">
+        <button type="submit" class="btn btn-primary flex-grow-1">Search</button>
+        {% if search %}
+          <a href="{{ url_for('suppliers.index') }}" class="btn btn-soft">Reset</a>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="saas-card">
+  <div class="saas-card-header">
+    <div>
+      <h6 class="fw-bold mb-0">Registered Suppliers ({{ pagination.total }})</h6>
+      <small class="text-muted">Click a supplier to review purchase orders and record payments</small>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-saas">
+      <thead>
+        <tr>
+          <th>Supplier</th>
+          <th>Phone</th>
+          <th>Tax / GST ID</th>
+          <th class="text-end">POs</th>
+          <th class="text-end">Total Purchased</th>
+          <th class="text-end">Pending Payable</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for sup in suppliers %}
+          {% set sstat = sup_stats.get(sup.id, {'orders': 0, 'total': 0, 'due': 0}) %}
+          <tr>
+            <td>
+              <a href="{{ url_for('suppliers.detail', supplier_id=sup.id) }}" class="fw-semibold text-decoration-none text-dark">{{ sup.name }}</a>
+              {% if sup.email %}<div class="text-muted small">{{ sup.email }}</div>{% endif %}
+            </td>
+            <td class="tabular-nums">{{ sup.phone }}</td>
+            <td class="text-muted small">{{ sup.tax_id or '—' }}</td>
+            <td class="text-end tabular-nums"><span class="badge bg-light text-dark border">{{ sstat.orders }}</span></td>
+            <td class="text-end fw-semibold tabular-nums">{{ currency }}{{ "{:,.2f}".format(sstat.total) }}</td>
+            <td class="text-end fw-bold tabular-nums {% if sstat.due > 0 %}text-danger{% else %}text-success{% endif %}">
+              {{ currency }}{{ "{:,.2f}".format(sstat.due) }}
+            </td>
+            <td class="text-end">
+              <div class="d-inline-flex gap-1">
+                <a href="{{ url_for('suppliers.detail', supplier_id=sup.id) }}" class="btn btn-icon btn-soft" title="Ledger &amp; Payments"><i class="bi bi-journal-text"></i></a>
+                {% if can('suppliers.write') %}
+                <a href="{{ url_for('suppliers.edit', supplier_id=sup.id) }}" class="btn btn-icon btn-soft" title="Edit"><i class="bi bi-pencil"></i></a>
+                {% endif %}
+                {% if can('suppliers.delete') %}
+                <button type="button" class="btn btn-icon btn-outline-danger" title="Delete"
+                        data-delete-url="{{ url_for('suppliers.delete', supplier_id=sup.id) }}"
+                        data-delete-name="{{ sup.name }}">
+                  <i class="bi bi-trash3"></i>
+                </button>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="7" class="empty-state">
+              <div class="empty-state-icon"><i class="bi bi-building"></i></div>
+              <h6 class="fw-bold mb-1">No suppliers found</h6>
+              <p class="text-muted small mb-3">Add your vendors to manage purchase orders and pending payables.</p>
+              {% if can('suppliers.write') %}
+              <a href="{{ url_for('suppliers.create') }}" class="btn btn-primary btn-sm">Add Supplier</a>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% with pagination=pagination, endpoint='suppliers.index' %}
+    {% include "_pagination.html" %}
+  {% endwith %}
+</div>
+{% endblock %}

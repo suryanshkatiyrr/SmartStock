@@ -12,17 +12,22 @@
     <a href="{{ url_for('customers.index') }}" class="btn btn-soft">
       <i class="bi bi-arrow-left me-1"></i>All Customers
     </a>
+    <a href="{{ url_for('customers.statement', customer_id=customer.id) }}" class="btn btn-soft">
+      <i class="bi bi-file-earmark-text me-1"></i>Statement
+    </a>
     <a href="{{ url_for('customers.edit', customer_id=customer.id) }}" class="btn btn-soft">
       <i class="bi bi-pencil me-1"></i>Edit Profile
     </a>
+    {% if can('pos.sell') %}
     <a href="{{ url_for('sales.new') }}" class="btn btn-primary">
       <i class="bi bi-cart-plus me-1"></i>New Sale
     </a>
+    {% endif %}
   </div>
 </div>
 
 <div class="row g-4">
-  <div class="col-lg-4">
+  <div class="col-lg-4 d-flex flex-column gap-4">
     <div class="saas-card">
       <div class="saas-card-body">
         <div class="d-flex align-items-center gap-3 mb-4">
@@ -55,24 +60,74 @@
         {% endif %}
         <hr>
         <div class="row g-2 text-center">
-          <div class="col-6">
+          <div class="col-4">
             <div class="p-2 rounded-3 bg-light border">
               <div class="text-muted small">Orders</div>
-              <div class="fw-bold fs-5 tabular-nums">{{ customer.orders_count }}</div>
+              <div class="fw-bold fs-6 tabular-nums">{{ customer.orders_count }}</div>
             </div>
           </div>
-          <div class="col-6">
+          <div class="col-4">
             <div class="p-2 rounded-3 bg-light border">
-              <div class="text-muted small">Total Spend</div>
-              <div class="fw-bold fs-5 text-primary tabular-nums">{{ currency }}{{ "{:,.2f}".format(customer.total_spent) }}</div>
+              <div class="text-muted small">Spent</div>
+              <div class="fw-bold fs-6 text-primary tabular-nums">{{ currency }}{{ "{:,.2f}".format(customer.total_spent) }}</div>
+            </div>
+          </div>
+          <div class="col-4">
+            <div class="p-2 rounded-3 bg-light border">
+              <div class="text-muted small">Udhaar</div>
+              <div class="fw-bold fs-6 {% if customer.outstanding_balance > 0 %}text-danger{% else %}text-success{% endif %} tabular-nums">
+                {{ currency }}{{ "{:,.2f}".format(customer.outstanding_balance) }}
+              </div>
             </div>
           </div>
         </div>
+        {% if customer.credit_limit is not none %}
+          <div class="text-muted small text-center mt-2">Credit Limit: {{ currency }}{{ "{:,.2f}".format(customer.credit_limit) }}</div>
+        {% endif %}
       </div>
     </div>
+
+    {% if can('customers.write') and customer.outstanding_balance > 0 %}
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0"><i class="bi bi-cash-coin me-1 text-primary"></i>Record Udhaar Payment</h6>
+      </div>
+      <div class="saas-card-body">
+        <form method="POST" action="{{ url_for('customers.add_payment', customer_id=customer.id) }}">
+          {{ payment_form.hidden_tag() }}
+          <div class="mb-2">
+            <label class="form-label small" for="sale_id">Allocate to Invoice (Optional)</label>
+            <select name="sale_id" id="sale_id" class="form-select form-select-sm">
+              <option value="">Auto-allocate oldest due invoices</option>
+              {% for s in due_sales %}
+                <option value="{{ s.id }}">{{ s.invoice_number }} (Due: {{ currency }}{{ "{:,.2f}".format(s.due_amount) }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="mb-2">
+            {{ payment_form.amount.label(class="form-label small") }}
+            {{ payment_form.amount(class="form-control form-control-sm tabular-nums", step="0.01", min="0.01", max=customer.outstanding_balance, value=customer.outstanding_balance) }}
+          </div>
+          <div class="mb-2">
+            {{ payment_form.payment_method.label(class="form-label small") }}
+            {{ payment_form.payment_method(class="form-select form-select-sm") }}
+          </div>
+          <div class="mb-2">
+            {{ payment_form.reference.label(class="form-label small") }}
+            {{ payment_form.reference(class="form-control form-control-sm", placeholder="UPI / Receipt #") }}
+          </div>
+          <div class="mb-3">
+            {{ payment_form.notes.label(class="form-label small") }}
+            {{ payment_form.notes(class="form-control form-control-sm") }}
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm w-100">Record Payment</button>
+        </form>
+      </div>
+    </div>
+    {% endif %}
   </div>
 
-  <div class="col-lg-8">
+  <div class="col-lg-8 d-flex flex-column gap-4">
     <div class="saas-card">
       <div class="saas-card-header">
         <h6 class="fw-bold mb-0">Purchase History</h6>
@@ -113,6 +168,34 @@
                   <div class="text-muted">This customer has no purchases yet.</div>
                 </td>
               </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="saas-card">
+      <div class="saas-card-header"><h6 class="fw-bold mb-0">Udhaar Payment History</h6></div>
+      <div class="table-responsive">
+        <table class="table table-saas">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Method</th>
+              <th>Reference</th>
+              <th class="text-end">Amount Received</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for pay in customer.payments %}
+              <tr>
+                <td class="text-muted small tabular-nums">{{ pay.payment_date.strftime('%Y-%m-%d %H:%M') }}</td>
+                <td><span class="badge bg-light text-dark border">{{ pay.payment_method }}</span></td>
+                <td class="small">{{ pay.reference or '—' }}</td>
+                <td class="text-end fw-bold text-success tabular-nums">{{ currency }}{{ "{:,.2f}".format(pay.amount) }}</td>
+              </tr>
+            {% else %}
+              <tr><td colspan="4" class="empty-state py-4 text-muted">No customer payments recorded yet.</td></tr>
             {% endfor %}
           </tbody>
         </table>

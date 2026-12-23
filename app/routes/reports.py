@@ -10,6 +10,7 @@ from app.services import (
     get_sales_report_data,
     get_store_settings,
 )
+from app.tenancy import get_current_org_id, require_permission
 
 reports_bp = Blueprint("reports", __name__, url_prefix="/reports")
 
@@ -40,10 +41,13 @@ def _parse_report_params():
 
 @reports_bp.route("/")
 @login_required
+@require_permission("reports.view")
 def index():
+    org_id = get_current_org_id()
     period, start_dt, end_dt, start_str, end_str = _parse_report_params()
     report = get_sales_report_data(
         user_id=current_user.id,
+        org_id=org_id,
         period=period,
         start_date=start_dt,
         end_date=end_dt,
@@ -58,15 +62,18 @@ def index():
 
 @reports_bp.route("/export/csv")
 @login_required
+@require_permission("reports.export")
 def export_csv():
+    org_id = get_current_org_id()
     period, start_dt, end_dt, _, _ = _parse_report_params()
     report = get_sales_report_data(
         user_id=current_user.id,
+        org_id=org_id,
         period=period,
         start_date=start_dt,
         end_date=end_dt,
     )
-    settings = get_store_settings(current_user.id)
+    settings = get_store_settings(current_user.id, org_id=org_id)
     csv_text = export_report_csv(report, currency=settings.currency_symbol)
     filename = f"smartstock_{period}_report.csv"
     return Response(
@@ -78,10 +85,13 @@ def export_csv():
 
 @reports_bp.route("/export/excel")
 @login_required
+@require_permission("reports.export")
 def export_excel():
+    org_id = get_current_org_id()
     period, start_dt, end_dt, _, _ = _parse_report_params()
     report = get_sales_report_data(
         user_id=current_user.id,
+        org_id=org_id,
         period=period,
         start_date=start_dt,
         end_date=end_dt,

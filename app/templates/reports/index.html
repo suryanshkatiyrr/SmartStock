@@ -102,6 +102,50 @@
   </div>
 </div>
 
+<!-- Phase 3 Financial Summary KPIs -->
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card kpi-card h-100">
+      <div>
+        <div class="kpi-label">Period Purchases</div>
+        <div class="kpi-value fs-5 tabular-nums">{{ currency }}{{ "{:,.2f}".format(report.total_purchases) }}</div>
+        <div class="kpi-sub">{{ report.purchases_count }} received order(s)</div>
+      </div>
+      <div class="kpi-icon kpi-icon-blue"><i class="bi bi-truck"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card kpi-card h-100">
+      <div>
+        <div class="kpi-label">Period Expenses</div>
+        <div class="kpi-value fs-5 text-danger tabular-nums">{{ currency }}{{ "{:,.2f}".format(report.total_expenses) }}</div>
+        <div class="kpi-sub">{{ report.expenses_count }} expense entry(s)</div>
+      </div>
+      <div class="kpi-icon kpi-icon-rose"><i class="bi bi-wallet2"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card kpi-card h-100">
+      <div>
+        <div class="kpi-label">Est. Net Profit</div>
+        <div class="kpi-value fs-5 {% if report.net_profit >= 0 %}text-success{% else %}text-danger{% endif %} tabular-nums">{{ currency }}{{ "{:,.2f}".format(report.net_profit) }}</div>
+        <div class="kpi-sub">Gross Profit minus Expenses</div>
+      </div>
+      <div class="kpi-icon kpi-icon-emerald"><i class="bi bi-cash-stack"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card kpi-card h-100">
+      <div>
+        <div class="kpi-label">Receivables / Payables</div>
+        <div class="kpi-value fs-6 tabular-nums">{{ currency }}{{ "{:,.2f}".format(report.customer_receivables) }}</div>
+        <div class="kpi-sub text-muted tabular-nums">Payables: {{ currency }}{{ "{:,.2f}".format(report.supplier_payables) }}</div>
+      </div>
+      <div class="kpi-icon kpi-icon-amber"><i class="bi bi-journal-check"></i></div>
+    </div>
+  </div>
+</div>
+
 <!-- Interactive Charts -->
 <div class="row g-3 mb-4">
   <div class="col-lg-7">

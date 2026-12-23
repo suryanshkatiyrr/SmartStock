@@ -1,8 +1,10 @@
 from decimal import Decimal, InvalidOperation
 
 from flask_wtf import FlaskForm
+from flask_wtf.file import FileAllowed, FileField
 from wtforms import (
     BooleanField,
+    DateField,
     DecimalField,
     IntegerField,
     PasswordField,
@@ -12,6 +14,17 @@ from wtforms import (
     TextAreaField,
 )
 from wtforms.validators import DataRequired, Email, EqualTo, InputRequired, Length, NumberRange, Optional, Regexp
+
+
+PRODUCT_UNIT_CHOICES = [
+    ("piece", "Piece"),
+    ("kg", "Kilogram (kg)"),
+    ("gram", "Gram (g)"),
+    ("litre", "Litre (L)"),
+    ("packet", "Packet"),
+    ("box", "Box"),
+    ("dozen", "Dozen"),
+]
 
 
 def _strip(value):
@@ -82,6 +95,7 @@ class RegisterForm(FlaskForm):
 
 
 class CategoryForm(FlaskForm):
+    parent_id = SelectField("Parent Category", coerce=int, default=0, validators=[Optional()])
     name = StringField(
         "Category Name",
         filters=[_strip],
@@ -103,12 +117,24 @@ class ProductForm(FlaskForm):
         filters=[_strip],
         validators=[DataRequired(message="Product SKU is required."), Length(min=2, max=50)],
     )
+    barcode = StringField(
+        "Barcode (EAN / UPC)",
+        filters=[_strip],
+        validators=[Optional(), Length(max=64)],
+    )
     name = StringField(
         "Product Name",
         filters=[_strip],
         validators=[DataRequired(message="Product name is required."), Length(min=2, max=150)],
     )
     category_id = SelectField("Category", coerce=int, validators=[InputRequired(message="Select a category.")])
+    unit = SelectField(
+        "Unit",
+        choices=PRODUCT_UNIT_CHOICES,
+        default="piece",
+        coerce=lambda v: v if v else "piece",
+        validators=[Optional()],
+    )
     purchase_price = DecimalField(
         "Purchase Price",
         places=2,
@@ -141,6 +167,12 @@ class ProductForm(FlaskForm):
         ],
         default=5,
     )
+    track_batches = BooleanField("Track Batches & Expiry Dates", default=False)
+    image = FileField(
+        "Product Image (PNG / JPG / WEBP)",
+        validators=[Optional(), FileAllowed(["png", "jpg", "jpeg", "webp"], "Images only (PNG, JPG, WEBP).")],
+    )
+    remove_image = BooleanField("Remove current image", default=False)
     description = TextAreaField("Description", filters=[_strip], validators=[Optional(), Length(max=1000)])
     is_active = BooleanField("Active for Sale", default=True)
     submit = SubmitField("Save Product")
@@ -190,8 +222,176 @@ class CustomerForm(FlaskForm):
         validators=[Optional(), Email(message="Enter a valid email address."), Length(max=120)],
     )
     address = TextAreaField("Address", filters=[_strip], validators=[Optional(), Length(max=500)])
+    opening_balance = DecimalField(
+        "Opening Balance (Udhaar)",
+        places=2,
+        default=Decimal("0.00"),
+        validators=[Optional(), NumberRange(min=0, message="Opening balance cannot be negative.")],
+    )
+    credit_limit = DecimalField(
+        "Credit Limit (Optional)",
+        places=2,
+        validators=[Optional(), NumberRange(min=0, message="Credit limit cannot be negative.")],
+    )
     notes = TextAreaField("Notes", filters=[_strip], validators=[Optional(), Length(max=500)])
     submit = SubmitField("Save Customer")
+
+
+class SupplierForm(FlaskForm):
+    name = StringField(
+        "Supplier Name",
+        filters=[_strip],
+        validators=[DataRequired(message="Supplier name is required."), Length(min=2, max=150)],
+    )
+    phone = StringField(
+        "Phone Number",
+        filters=[_strip],
+        validators=[DataRequired(message="Phone number is required."), Length(min=5, max=40)],
+    )
+    email = StringField(
+        "Email Address",
+        filters=[_strip],
+        validators=[Optional(), Email(message="Enter a valid email address."), Length(max=120)],
+    )
+    tax_id = StringField("GST / Tax ID", filters=[_strip], validators=[Optional(), Length(max=64)])
+    address = TextAreaField("Address", filters=[_strip], validators=[Optional(), Length(max=500)])
+    opening_balance = DecimalField(
+        "Opening Payable Balance",
+        places=2,
+        default=Decimal("0.00"),
+        validators=[Optional(), NumberRange(min=0, message="Opening balance cannot be negative.")],
+    )
+    notes = TextAreaField("Notes", filters=[_strip], validators=[Optional(), Length(max=500)])
+    submit = SubmitField("Save Supplier")
+
+
+class ProductBatchForm(FlaskForm):
+    batch_number = StringField(
+        "Batch / Lot #",
+        filters=[_strip],
+        validators=[DataRequired(message="Batch number is required."), Length(min=1, max=64)],
+    )
+    expiry_date = DateField("Expiry Date", format="%Y-%m-%d", validators=[Optional()])
+    quantity = IntegerField(
+        "Quantity",
+        validators=[InputRequired(), NumberRange(min=1, message="Batch quantity must be at least 1.")],
+    )
+    cost_price = DecimalField(
+        "Unit Cost",
+        places=2,
+        default=Decimal("0.00"),
+        validators=[Optional(), NumberRange(min=0, message="Cost cannot be negative.")],
+    )
+    submit = SubmitField("Add Batch")
+
+
+class LedgerPaymentForm(FlaskForm):
+    amount = DecimalField(
+        "Payment Amount",
+        places=2,
+        validators=[InputRequired(message="Amount is required."), NumberRange(min=0.01, message="Amount must exceed 0.")],
+    )
+    payment_method = SelectField(
+        "Payment Method",
+        choices=[
+            ("Cash", "Cash"),
+            ("UPI", "UPI"),
+            ("Card", "Card"),
+            ("Bank Transfer", "Bank Transfer"),
+        ],
+        validators=[DataRequired()],
+    )
+    reference = StringField("Reference / UTR #", filters=[_strip], validators=[Optional(), Length(max=80)])
+    notes = StringField("Notes", filters=[_strip], validators=[Optional(), Length(max=255)])
+    submit = SubmitField("Record Payment")
+
+
+class ExpenseCategoryForm(FlaskForm):
+    name = StringField(
+        "Category Name",
+        filters=[_strip],
+        validators=[DataRequired(message="Category name is required."), Length(min=2, max=80)],
+    )
+    color = StringField(
+        "Badge Color",
+        default="#dc2626",
+        filters=[_strip],
+        validators=[Optional(), Regexp(r"^#[0-9A-Fa-f]{6}$", message="Color must be a valid 6-digit hex code.")],
+    )
+    submit = SubmitField("Add Expense Category")
+
+
+class ExpenseForm(FlaskForm):
+    expense_category_id = SelectField(
+        "Expense Category", coerce=int, validators=[InputRequired(message="Select an expense category.")]
+    )
+    title = StringField(
+        "Title / Description",
+        filters=[_strip],
+        validators=[DataRequired(message="Expense title is required."), Length(min=2, max=150)],
+    )
+    amount = DecimalField(
+        "Amount",
+        places=2,
+        validators=[InputRequired(message="Amount is required."), NumberRange(min=0.01, message="Amount must exceed 0.")],
+    )
+    payment_method = SelectField(
+        "Payment Method",
+        choices=[
+            ("Cash", "Cash"),
+            ("UPI", "UPI"),
+            ("Card", "Card"),
+            ("Bank Transfer", "Bank Transfer"),
+        ],
+        validators=[DataRequired()],
+    )
+    expense_date = DateField("Expense Date", format="%Y-%m-%d", validators=[DataRequired()])
+    reference = StringField("Reference / Bill #", filters=[_strip], validators=[Optional(), Length(max=80)])
+    notes = TextAreaField("Notes", filters=[_strip], validators=[Optional(), Length(max=500)])
+    submit = SubmitField("Save Expense")
+
+
+class TeamMemberForm(FlaskForm):
+    full_name = StringField(
+        "Full Name",
+        filters=[_strip],
+        validators=[DataRequired(message="Full name is required."), Length(min=2, max=120)],
+    )
+    username = StringField(
+        "Username",
+        filters=[_strip],
+        validators=[
+            DataRequired(message="Username is required."),
+            Length(min=3, max=64),
+            Regexp(
+                r"^[A-Za-z0-9_.-]+$",
+                message="Username may only contain letters, numbers, dots, hyphens, and underscores.",
+            ),
+        ],
+    )
+    email = StringField(
+        "Email Address",
+        filters=[_strip],
+        validators=[DataRequired(), Email(), Length(max=120)],
+    )
+    role = SelectField(
+        "Role",
+        choices=[
+            ("manager", "Manager"),
+            ("cashier", "Cashier"),
+            ("accountant", "Accountant"),
+            ("staff", "Staff"),
+        ],
+        validators=[DataRequired()],
+    )
+    password = PasswordField(
+        "Temporary Password",
+        validators=[
+            DataRequired(message="Password is required."),
+            Length(min=8, max=128, message="Password must be at least 8 characters."),
+        ],
+    )
+    submit = SubmitField("Add Team Member")
 
 
 class StoreSettingsForm(FlaskForm):

@@ -43,6 +43,7 @@
         </a>
 
         <div class="sidebar-section-label">Catalog &amp; Stock</div>
+        {% if can('inventory.view') %}
         <a href="{{ url_for('products.index') }}"
            class="sidebar-link {% if request.blueprint == 'products' %}active{% endif %}">
           <i class="bi bi-box-seam-fill"></i>
@@ -57,44 +58,73 @@
            class="sidebar-link {% if request.blueprint == 'inventory' %}active{% endif %}">
           <i class="bi bi-layers-fill"></i>
           <span>Inventory</span>
-          <button type="button" id="pwaInstallBtn" class="btn btn-soft btn-sm d-none align-items-center gap-1" title="Install SmartStock App">
-            <i class="bi bi-download"></i>
-            <span class="d-none d-md-inline">Install App</span>
-          </button>
-
           {% if low_stock_badge_count > 0 %}
             <span class="sidebar-badge" title="Low or out-of-stock products">{{ low_stock_badge_count }}</span>
           {% endif %}
         </a>
+        {% endif %}
+        {% if can('purchases.view') %}
         <a href="{{ url_for('purchases.index') }}"
            class="sidebar-link {% if request.blueprint == 'purchases' %}active{% endif %}">
           <i class="bi bi-truck"></i>
           <span>Purchases</span>
         </a>
+        {% endif %}
+        {% if can('suppliers.view') %}
+        <a href="{{ url_for('suppliers.index') }}"
+           class="sidebar-link {% if request.blueprint == 'suppliers' %}active{% endif %}">
+          <i class="bi bi-building"></i>
+          <span>Suppliers</span>
+        </a>
+        {% endif %}
 
+        {% if can('pos.sell') or can('invoices.view') or can('customers.view') %}
         <div class="sidebar-section-label">Commerce</div>
+        {% if can('pos.sell') %}
+        <a href="{{ url_for('sales.new') }}"
+           class="sidebar-link {% if request.endpoint == 'sales.new' %}active{% endif %}">
+          <i class="bi bi-calculator-fill"></i>
+          <span>POS Billing</span>
+        </a>
+        {% endif %}
+        {% if can('invoices.view') or can('pos.sell') %}
         <a href="{{ url_for('sales.index') }}"
-           class="sidebar-link {% if request.blueprint == 'sales' %}active{% endif %}">
+           class="sidebar-link {% if request.blueprint == 'sales' and request.endpoint != 'sales.new' %}active{% endif %}">
           <i class="bi bi-cart-check-fill"></i>
           <span>Sales</span>
         </a>
+        {% endif %}
+        {% if can('customers.view') %}
         <a href="{{ url_for('customers.index') }}"
            class="sidebar-link {% if request.blueprint == 'customers' %}active{% endif %}">
           <i class="bi bi-people-fill"></i>
           <span>Customers</span>
         </a>
+        {% endif %}
+        {% if can('invoices.view') or can('pos.sell') %}
         <a href="{{ url_for('invoices.index') }}"
            class="sidebar-link {% if request.blueprint == 'invoices' %}active{% endif %}">
           <i class="bi bi-receipt-cutoff"></i>
           <span>Invoices</span>
         </a>
+        {% endif %}
+        {% endif %}
 
-        <div class="sidebar-section-label">Intelligence &amp; Admin</div>
+        <div class="sidebar-section-label">Finance &amp; Admin</div>
+        {% if can('expenses.view') %}
+        <a href="{{ url_for('expenses.index') }}"
+           class="sidebar-link {% if request.blueprint == 'expenses' %}active{% endif %}">
+          <i class="bi bi-wallet2"></i>
+          <span>Expenses</span>
+        </a>
+        {% endif %}
+        {% if can('reports.view') %}
         <a href="{{ url_for('reports.index') }}"
            class="sidebar-link {% if request.blueprint == 'reports' %}active{% endif %}">
           <i class="bi bi-bar-chart-line-fill"></i>
           <span>Reports</span>
         </a>
+        {% endif %}
         <a href="{{ url_for('settings.index') }}"
            class="sidebar-link {% if request.blueprint == 'settings' %}active{% endif %}">
           <i class="bi bi-gear-fill"></i>
@@ -108,7 +138,7 @@
             <div class="sidebar-user-avatar">{{ current_user.full_name[:1]|upper }}</div>
             <div class="overflow-hidden">
               <div class="text-white fw-semibold small text-truncate">{{ current_user.full_name }}</div>
-              <div class="text-secondary text-truncate" style="font-size: 0.72rem;">{{ current_user.role|capitalize }} Workspace</div>
+              <div class="text-secondary text-truncate" style="font-size: 0.72rem;">{{ (org_role or current_user.role)|capitalize }} &middot; {{ current_org.name if current_org else 'Workspace' }}</div>
             </div>
           </div>
         {% endif %}
@@ -154,10 +184,12 @@
             </a>
           {% endif %}
 
+          {% if can('pos.sell') %}
           <a href="{{ url_for('sales.new') }}" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1 px-3">
             <i class="bi bi-plus-lg"></i>
             <span>New Sale</span>
           </a>
+          {% endif %}
 
           {% if current_user.is_authenticated %}
             <div class="dropdown">

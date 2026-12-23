@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Statement - {{ stmt.customer.name }}{% endblock %}
+{% block page_title %}Customer Statement{% endblock %}
+
+{% block content %}
+<div class="page-header no-print">
+  <div>
+    <h2 class="page-header-title">Account Statement: {{ stmt.customer.name }}</h2>
+    <p class="page-header-subtitle">{{ stmt.customer.phone }} &middot; Current Outstanding Udhaar: <strong class="{% if stmt.outstanding > 0 %}text-danger{% else %}text-success{% endif %}">{{ currency }}{{ "{:,.2f}".format(stmt.outstanding) }}</strong></p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('customers.detail', customer_id=stmt.customer.id) }}" class="btn btn-soft"><i class="bi bi-arrow-left me-1"></i>Back</a>
+    <a href="{{ url_for('customers.statement_csv', customer_id=stmt.customer.id) }}" class="btn btn-soft"><i class="bi bi-filetype-csv me-1"></i>Export CSV</a>
+    <button type="button" onclick="window.print()" class="btn btn-primary"><i class="bi bi-printer me-1"></i>Print Statement</button>
+  </div>
+</div>
+
+<div class="saas-card">
+  <div class="saas-card-header">
+    <div>
+      <h6 class="fw-bold mb-0">Chronological Transaction Statement</h6>
+      <small class="text-muted">{{ stmt.customer.name }} ({{ stmt.customer.phone }})</small>
+    </div>
+    <span class="badge {% if stmt.outstanding > 0 %}bg-danger-subtle text-danger{% else %}bg-success-subtle text-success{% endif %} px-3 py-2">
+      Balance Due: {{ currency }}{{ "{:,.2f}".format(stmt.outstanding) }}
+    </span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-saas">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Transaction</th>
+          <th>Reference</th>
+          <th class="text-end">Debit (+)</th>
+          <th class="text-end">Credit (-)</th>
+          <th class="text-end">Running Balance</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in stmt.entries %}
+          <tr>
+            <td class="text-muted small tabular-nums">{{ row.date.strftime('%Y-%m-%d %H:%M') }}</td>
+            <td class="fw-medium">{{ row.type }}</td>
+            <td><span class="sku-badge">{{ row.reference }}</span></td>
+            <td class="text-end tabular-nums">{% if row.debit > 0 %}{{ currency }}{{ "{:,.2f}".format(row.debit) }}{% else %}&mdash;{% endif %}</td>
+            <td class="text-end text-success tabular-nums">{% if row.credit > 0 %}-{{ currency }}{{ "{:,.2f}".format(row.credit) }}{% else %}&mdash;{% endif %}</td>
+            <td class="text-end fw-bold tabular-nums">{{ currency }}{{ "{:,.2f}".format(row.balance) }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6" class="empty-state py-4 text-muted">No transactions recorded for this customer.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

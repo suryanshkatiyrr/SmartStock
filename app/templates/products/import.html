@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Import Products{% endblock %}
+{% block page_title %}Bulk Catalog Import{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h2 class="page-header-title">Import Products (CSV / Excel)</h2>
+    <p class="page-header-subtitle">Upload a <code>.csv</code> or <code>.xlsx</code> sheet to create or update products atomically.</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{{ url_for('products.export_csv') }}" class="btn btn-soft"><i class="bi bi-download me-1"></i>Download Sample CSV</a>
+    <a href="{{ url_for('products.index') }}" class="btn btn-soft"><i class="bi bi-arrow-left me-1"></i>Back to Products</a>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0"><i class="bi bi-upload me-1 text-primary"></i>Upload File</h6>
+      </div>
+      <div class="saas-card-body">
+        <form method="POST" enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="mb-3">
+            <label class="form-label" for="file">Select CSV or Excel (.xlsx) File</label>
+            <input type="file" name="file" id="file" class="form-control" accept=".csv,.xlsx" required>
+          </div>
+          <button type="submit" class="btn btn-primary w-100">
+            <i class="bi bi-cloud-arrow-up me-1"></i>Import Catalog Now
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <h6 class="fw-bold mb-0">Expected Columns</h6>
+      </div>
+      <div class="saas-card-body small text-muted">
+        <p class="mb-2">Required headers: <code>sku</code>, <code>name</code></p>
+        <p class="mb-2">Optional headers: <code>barcode</code>, <code>category</code>, <code>unit</code> (<code>piece</code>, <code>kg</code>, <code>gram</code>, <code>litre</code>, <code>packet</code>, <code>box</code>, <code>dozen</code>), <code>purchase_price</code>, <code>selling_price</code>, <code>quantity</code>, <code>min_stock_level</code>, <code>is_active</code>, <code>description</code>.</p>
+        <p class="mb-0">Existing SKUs are updated cleanly with stock audit movements; missing categories are created automatically inside your organization.</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

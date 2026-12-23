@@ -25,6 +25,10 @@
         <form method="POST" action="{{ url_for('categories.index') }}" novalidate>
           {{ form.hidden_tag() }}
           <div class="mb-3">
+            {{ form.parent_id.label(class="form-label") }}
+            {{ form.parent_id(class="form-select") }}
+          </div>
+          <div class="mb-3">
             {{ form.name.label(class="form-label") }}
             {{ form.name(class="form-control" ~ (" is-invalid" if form.name.errors else ""), placeholder="e.g. Audio & Headsets") }}
             {% for err in form.name.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
@@ -82,6 +86,9 @@
             {% for cat in categories %}
               <tr>
                 <td>
+                  {% if cat.parent %}
+                    <span class="text-muted small me-1">{{ cat.parent.name }} &rsaquo;</span>
+                  {% endif %}
                   <span class="badge rounded-pill px-2 py-1 fw-semibold" style="background-color: {{ cat.color }}18; color: {{ cat.color }}; border: 1px solid {{ cat.color }}33;">
                     <span class="rounded-circle d-inline-block me-1" style="width: 8px; height: 8px; background-color: {{ cat.color }};"></span>
                     {{ cat.name }}

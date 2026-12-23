@@ -9,12 +9,25 @@
     <p class="page-header-subtitle">Manage SKUs, cost &amp; retail pricing, margins, and minimum stock alerts.</p>
   </div>
   <div class="page-header-actions">
+    <a href="{{ url_for('products.export_csv') }}" class="btn btn-soft">
+      <i class="bi bi-filetype-csv me-1"></i>CSV
+    </a>
+    <a href="{{ url_for('products.export_excel') }}" class="btn btn-soft">
+      <i class="bi bi-file-earmark-excel me-1"></i>Excel
+    </a>
+    {% if can('inventory.write') %}
+    <a href="{{ url_for('products.import_catalog') }}" class="btn btn-soft">
+      <i class="bi bi-upload me-1"></i>Import
+    </a>
+    {% endif %}
     <a href="{{ url_for('categories.index') }}" class="btn btn-soft">
       <i class="bi bi-tags me-1"></i>Categories
     </a>
+    {% if can('inventory.write') %}
     <a href="{{ url_for('products.create') }}" class="btn btn-primary">
       <i class="bi bi-plus-lg me-1"></i>Add Product
     </a>
+    {% endif %}
   </div>
 </div>
 
@@ -46,7 +59,7 @@
         <label class="form-label">Search Products</label>
         <div class="input-group">
           <span class="input-group-text"><i class="bi bi-search"></i></span>
-          <input type="text" name="q" value="{{ search }}" class="form-control" placeholder="Search by name, SKU, or description...">
+          <input type="text" name="q" value="{{ search }}" class="form-control" placeholder="Search by name, SKU, barcode, or notes...">
         </div>
       </div>
 
@@ -122,17 +135,32 @@
       <tbody>
         {% for product in products %}
           <tr>
-            <td><span class="sku-badge">{{ product.sku }}</span></td>
             <td>
-              <div class="fw-semibold text-dark">{{ product.name }}</div>
-              {% if product.description %}
-                <div class="text-muted small text-truncate" style="max-width: 240px;">{{ product.description }}</div>
-              {% endif %}
-              {% if not product.is_active %}
-                <span class="badge bg-secondary-subtle text-secondary mt-1">Inactive</span>
+              <span class="sku-badge">{{ product.sku }}</span>
+              {% if product.barcode %}
+                <div class="text-muted small tabular-nums mt-1"><i class="bi bi-upc-scan me-1"></i>{{ product.barcode }}</div>
               {% endif %}
             </td>
             <td>
+              <div class="d-flex align-items-center gap-2">
+                {% if product.image_filename %}
+                  <img src="{{ url_for('products.image', filename=product.image_filename) }}" alt="{{ product.name }}" class="rounded border flex-shrink-0" style="width: 36px; height: 36px; object-fit: cover;">
+                {% endif %}
+                <div>
+                  <div class="fw-semibold text-dark">{{ product.name }}</div>
+                  {% if product.description %}
+                    <div class="text-muted small text-truncate" style="max-width: 220px;">{{ product.description }}</div>
+                  {% endif %}
+                  {% if not product.is_active %}
+                    <span class="badge bg-secondary-subtle text-secondary mt-1">Inactive</span>
+                  {% endif %}
+                </div>
+              </div>
+            </td>
+            <td>
+              {% if product.category.parent %}
+                <div class="text-muted" style="font-size: 0.7rem;">{{ product.category.parent.name }} &rsaquo;</div>
+              {% endif %}
               <span class="badge rounded-pill px-2 py-1" style="background-color: {{ product.category.color }}18; color: {{ product.category.color }}; border: 1px solid {{ product.category.color }}33;">
                 {{ product.category.name }}
               </span>
@@ -151,7 +179,7 @@
             </td>
             <td class="text-end tabular-nums">
               <span class="fw-bold">{{ product.quantity }}</span>
-              <span class="text-muted small">/ {{ product.min_stock_level }}</span>
+              <span class="text-muted small">{{ product.unit or 'piece' }} / {{ product.min_stock_level }}</span>
             </td>
             <td>
               {% if product.stock_status == 'out_of_stock' %}
@@ -164,12 +192,18 @@
             </td>
             <td class="text-end">
               <div class="d-inline-flex gap-1">
+                <a href="{{ url_for('products.batches', product_id=product.id) }}" class="btn btn-icon btn-soft" data-bs-toggle="tooltip" title="Batches &amp; Expiry">
+                  <i class="bi bi-calendar2-week"></i>
+                </a>
                 <a href="{{ url_for('inventory.index', product_id=product.id) }}" class="btn btn-icon btn-soft" data-bs-toggle="tooltip" title="Adjust Stock">
                   <i class="bi bi-layers"></i>
                 </a>
+                {% if can('inventory.write') %}
                 <a href="{{ url_for('products.edit', product_id=product.id) }}" class="btn btn-icon btn-soft" data-bs-toggle="tooltip" title="Edit Product">
                   <i class="bi bi-pencil"></i>
                 </a>
+                {% endif %}
+                {% if can('inventory.delete') %}
                 <button type="button"
                         class="btn btn-icon btn-outline-danger"
                         data-bs-toggle="tooltip"
@@ -178,6 +212,7 @@
                         data-delete-name="{{ product.name }}">
                   <i class="bi bi-trash3"></i>
                 </button>
+                {% endif %}
               </div>
             </td>
           </tr>

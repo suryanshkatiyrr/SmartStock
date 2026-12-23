@@ -60,6 +60,12 @@ class User(UserMixin, db.Model):
     sale_returns = db.relationship("SaleReturn", back_populates="user", lazy="dynamic")
     stock_movements = db.relationship("StockMovement", back_populates="user", lazy="dynamic")
     audit_logs = db.relationship("AuditLog", back_populates="user", lazy="dynamic")
+    memberships = db.relationship(
+        "OrganizationMember",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        lazy="dynamic",
+    )
 
     @property
     def is_active(self) -> bool:
@@ -81,12 +87,63 @@ class User(UserMixin, db.Model):
         return f"<User {self.username}>"
 
 
+class Organization(db.Model):
+    """Multi-tenant business / store organization."""
+
+    __tablename__ = "organizations"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(150), nullable=False)
+    slug = db.Column(db.String(120), unique=True, nullable=False, index=True)
+    owner_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    is_active = db.Column(db.Boolean, nullable=False, default=True, server_default="1")
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utc_now, onupdate=utc_now)
+
+    members = db.relationship(
+        "OrganizationMember",
+        back_populates="organization",
+        cascade="all, delete-orphan",
+        lazy="dynamic",
+    )
+
+    def __repr__(self) -> str:
+        return f"<Organization {self.name}>"
+
+
+class OrganizationMember(db.Model):
+    """RBAC membership linking a User to an Organization with a business role."""
+
+    __tablename__ = "organization_members"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "user_id", name="uq_org_member_org_user"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = db.Column(db.String(32), nullable=False, default="owner")
+    is_active = db.Column(db.Boolean, nullable=False, default=True, server_default="1")
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+    organization = db.relationship("Organization", back_populates="members")
+    user = db.relationship("User", back_populates="memberships")
+
+    def __repr__(self) -> str:
+        return f"<OrganizationMember org={self.organization_id} user={self.user_id} role={self.role}>"
+
+
 class StoreSetting(db.Model):
     """Per-user / per-shop persistent store, alert, and invoicing settings."""
 
     __tablename__ = "store_settings"
 
     id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     user_id = db.Column(
         db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
     )
@@ -112,13 +169,17 @@ class StoreSetting(db.Model):
 
 
 class Category(db.Model):
-    """Product category classification scoped to a shop owner."""
+    """Product category classification scoped to a shop / organization."""
 
     __tablename__ = "categories"
     __table_args__ = (UniqueConstraint("user_id", "name", name="uq_category_user_name"),)
 
     id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    parent_id = db.Column(db.Integer, db.ForeignKey("categories.id", ondelete="SET NULL"), nullable=True, index=True)
     name = db.Column(db.String(80), nullable=False, index=True)
     description = db.Column(db.Text, nullable=True, default="")
     color = db.Column(db.String(20), nullable=False, default="#2563eb")
@@ -126,6 +187,7 @@ class Category(db.Model):
     updated_at = db.Column(db.DateTime, nullable=False, default=utc_now, onupdate=utc_now)
 
     user = db.relationship("User", back_populates="categories")
+    parent = db.relationship("Category", remote_side=[id], backref="subcategories")
     products = db.relationship("Product", back_populates="category", lazy="dynamic")
 
     def __repr__(self) -> str:
@@ -145,10 +207,17 @@ class Product(db.Model):
     )
 
     id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     sku = db.Column(db.String(50), nullable=False, index=True)
+    barcode = db.Column(db.String(64), nullable=True, default="", index=True)
     name = db.Column(db.String(150), nullable=False, index=True)
     category_id = db.Column(db.Integer, db.ForeignKey("categories.id"), nullable=False, index=True)
+    unit = db.Column(db.String(24), nullable=False, default="piece", server_default="piece")
+    image_filename = db.Column(db.String(255), nullable=True, default="")
+    track_batches = db.Column(db.Boolean, nullable=False, default=False, server_default="0")
     purchase_price = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     selling_price = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     quantity = db.Column(db.Integer, nullable=False, default=0)
@@ -160,6 +229,13 @@ class Product(db.Model):
 
     user = db.relationship("User", back_populates="products")
     category = db.relationship("Category", back_populates="products")
+    batches = db.relationship(
+        "ProductBatch",
+        back_populates="product",
+        cascade="all, delete-orphan",
+        order_by="ProductBatch.expiry_date.asc(), ProductBatch.id.asc()",
+        passive_deletes=True,
+    )
     sale_items = db.relationship("SaleItem", back_populates="product", passive_deletes=True)
     purchase_items = db.relationship("PurchaseItem", back_populates="product", passive_deletes=True)
     stock_movements = db.relationship(
@@ -203,27 +279,57 @@ class Product(db.Model):
 
 
 class Customer(db.Model):
-    """Customer directory record scoped to a shop owner."""
+    """Customer directory record scoped to a shop / organization."""
 
     __tablename__ = "customers"
 
     id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     name = db.Column(db.String(120), nullable=False, index=True)
     phone = db.Column(db.String(40), nullable=False, index=True)
     email = db.Column(db.String(120), nullable=True, default="")
     address = db.Column(db.Text, nullable=True, default="")
+    opening_balance = db.Column(
+        db.Numeric(12, 2), nullable=False, default=Decimal("0.00"), server_default="0.00"
+    )
+    credit_limit = db.Column(db.Numeric(12, 2), nullable=True)
     notes = db.Column(db.Text, nullable=True, default="")
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
     updated_at = db.Column(db.DateTime, nullable=False, default=utc_now, onupdate=utc_now)
 
     user = db.relationship("User", back_populates="customers")
     sales = db.relationship("Sale", back_populates="customer", order_by="Sale.sale_date.desc()")
+    payments = db.relationship(
+        "CustomerPayment",
+        back_populates="customer",
+        cascade="all, delete-orphan",
+        order_by="CustomerPayment.payment_date.desc(), CustomerPayment.id.desc()",
+        passive_deletes=True,
+    )
 
     @property
     def total_spent(self) -> Decimal:
         total = sum((Decimal(s.net_total or 0) for s in self.sales), Decimal("0.00"))
         return total.quantize(Decimal("0.01"))
+
+    @property
+    def total_paid(self) -> Decimal:
+        sale_paid = sum((Decimal(s.paid_amount or 0) for s in self.sales), Decimal("0.00"))
+        # Subsequent CustomerPayments already increment allocated Sale.paid_amount;
+        # unallocated payments reduce opening_balance.
+        return sale_paid.quantize(Decimal("0.01"))
+
+    @property
+    def outstanding_balance(self) -> Decimal:
+        sales_due = sum((Decimal(s.due_amount or 0) for s in self.sales), Decimal("0.00"))
+        unallocated_payments = sum(
+            (Decimal(p.unallocated_amount or 0) for p in self.payments), Decimal("0.00")
+        )
+        raw = Decimal(self.opening_balance or 0) + sales_due - unallocated_payments
+        return max(Decimal("0.00"), raw).quantize(Decimal("0.01"))
 
     @property
     def orders_count(self) -> int:
@@ -248,6 +354,9 @@ class Sale(db.Model):
     invoice_number = db.Column(db.String(40), nullable=False, index=True)
     customer_id = db.Column(db.Integer, db.ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True)
     customer_name_snapshot = db.Column(db.String(120), nullable=False, default="Walk-in Customer")
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
 
     subtotal = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
@@ -256,6 +365,8 @@ class Sale(db.Model):
     discount_amount = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     tax_amount = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     total_amount = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    paid_amount = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"), server_default="0.00")
+    due_amount = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"), server_default="0.00")
 
     payment_method = db.Column(db.String(32), nullable=False, default="Cash")
     payment_status = db.Column(db.String(24), nullable=False, default="Paid")
@@ -267,6 +378,12 @@ class Sale(db.Model):
     user = db.relationship("User", back_populates="sales")
     items = db.relationship(
         "SaleItem",
+        back_populates="sale",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    payments = db.relationship(
+        "SalePayment",
         back_populates="sale",
         cascade="all, delete-orphan",
         passive_deletes=True,
@@ -349,6 +466,9 @@ class SaleReturn(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     return_number = db.Column(db.String(40), nullable=False, index=True)
     sale_id = db.Column(db.Integer, db.ForeignKey("sales.id", ondelete="CASCADE"), nullable=False, index=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     reason = db.Column(db.String(255), nullable=False)
     refund_method = db.Column(db.String(32), nullable=False, default="Cash")
@@ -404,7 +524,7 @@ class SaleReturnItem(db.Model):
 
 
 class Purchase(db.Model):
-    """Supplier purchase entry header that increases inventory stock."""
+    """Supplier purchase order / purchase entry header."""
 
     __tablename__ = "purchases"
     __table_args__ = (
@@ -414,19 +534,36 @@ class Purchase(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     purchase_number = db.Column(db.String(40), nullable=False, index=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    supplier_id = db.Column(db.Integer, db.ForeignKey("suppliers.id", ondelete="SET NULL"), nullable=True, index=True)
     supplier_name = db.Column(db.String(150), nullable=False)
     supplier_invoice = db.Column(db.String(80), nullable=True, default="")
+    status = db.Column(db.String(24), nullable=False, default="RECEIVED", server_default="RECEIVED", index=True)
+    payment_status = db.Column(db.String(24), nullable=False, default="Paid", server_default="Paid")
+    paid_amount = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"), server_default="0.00")
+    due_amount = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"), server_default="0.00")
+    expected_date = db.Column(db.Date, nullable=True)
     notes = db.Column(db.Text, nullable=True, default="")
     total_cost = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     purchase_date = db.Column(db.DateTime, nullable=False, default=utc_now, index=True)
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
 
     user = db.relationship("User", back_populates="purchases")
+    supplier = db.relationship("Supplier", back_populates="purchases")
     items = db.relationship(
         "PurchaseItem",
         back_populates="purchase",
         cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    returns = db.relationship(
+        "PurchaseReturn",
+        back_populates="purchase",
+        cascade="all, delete-orphan",
+        order_by="PurchaseReturn.return_date.desc()",
         passive_deletes=True,
     )
     stock_movements = db.relationship("StockMovement", back_populates="purchase")
@@ -434,6 +571,15 @@ class Purchase(db.Model):
     @property
     def item_count(self) -> int:
         return sum(i.quantity for i in self.items)
+
+    @property
+    def returned_total(self) -> Decimal:
+        total = sum((Decimal(r.total_credit or 0) for r in self.returns), Decimal("0.00"))
+        return total.quantize(Decimal("0.01"))
+
+    @property
+    def has_returnable_items(self) -> bool:
+        return self.status == "RECEIVED" and any(item.returnable_quantity > 0 for item in self.items)
 
     def __repr__(self) -> str:
         return f"<Purchase {self.purchase_number}>"
@@ -457,16 +603,27 @@ class PurchaseItem(db.Model):
     quantity = db.Column(db.Integer, nullable=False)
     unit_cost = db.Column(db.Numeric(12, 2), nullable=False)
     line_total = db.Column(db.Numeric(12, 2), nullable=False)
+    batch_number = db.Column(db.String(64), nullable=True, default="")
+    expiry_date = db.Column(db.Date, nullable=True)
 
     purchase = db.relationship("Purchase", back_populates="items")
     product = db.relationship("Product", back_populates="purchase_items")
+    return_items = db.relationship("PurchaseReturnItem", back_populates="purchase_item", passive_deletes=True)
+
+    @property
+    def returned_quantity(self) -> int:
+        return sum(ri.quantity for ri in self.return_items)
+
+    @property
+    def returnable_quantity(self) -> int:
+        return max(0, int(self.quantity) - self.returned_quantity)
 
     def __repr__(self) -> str:
         return f"<PurchaseItem {self.product_sku} +{self.quantity}>"
 
 
 class StockMovement(db.Model):
-    """Immutable audit log of every inventory change scoped to a shop owner."""
+    """Immutable audit log of every inventory change scoped to a shop / organization."""
 
     __tablename__ = "stock_movements"
 
@@ -474,6 +631,9 @@ class StockMovement(db.Model):
     product_id = db.Column(db.Integer, db.ForeignKey("products.id", ondelete="SET NULL"), nullable=True, index=True)
     product_sku = db.Column(db.String(50), nullable=False)
     product_name = db.Column(db.String(150), nullable=False)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True
+    )
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     sale_id = db.Column(db.Integer, db.ForeignKey("sales.id", ondelete="SET NULL"), nullable=True, index=True)
     purchase_id = db.Column(db.Integer, db.ForeignKey("purchases.id", ondelete="SET NULL"), nullable=True, index=True)
@@ -501,6 +661,9 @@ class AuditLog(db.Model):
     __tablename__ = "audit_logs"
 
     id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     action = db.Column(db.String(64), nullable=False, index=True)
     entity_type = db.Column(db.String(64), nullable=False, index=True)
@@ -513,3 +676,281 @@ class AuditLog(db.Model):
 
     def __repr__(self) -> str:
         return f"<AuditLog {self.action} {self.entity_type}:{self.entity_id}>"
+
+
+class ProductBatch(db.Model):
+    """Batch and expiry tracking for perishable or lot-controlled inventory."""
+
+    __tablename__ = "product_batches"
+    __table_args__ = (
+        CheckConstraint("quantity >= 0", name="ck_batch_quantity_nonneg"),
+        CheckConstraint("cost_price >= 0", name="ck_batch_cost_nonneg"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    product_id = db.Column(db.Integer, db.ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True)
+    batch_number = db.Column(db.String(64), nullable=False, index=True)
+    expiry_date = db.Column(db.Date, nullable=True, index=True)
+    quantity = db.Column(db.Integer, nullable=False, default=0)
+    cost_price = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+    product = db.relationship("Product", back_populates="batches")
+
+    def __repr__(self) -> str:
+        return f"<ProductBatch {self.batch_number} qty={self.quantity}>"
+
+
+class SalePayment(db.Model):
+    """Payment leg for single or split-payment POS transactions."""
+
+    __tablename__ = "sale_payments"
+    __table_args__ = (CheckConstraint("amount > 0", name="ck_sale_payment_amount_pos"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    sale_id = db.Column(db.Integer, db.ForeignKey("sales.id", ondelete="CASCADE"), nullable=False, index=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    method = db.Column(db.String(32), nullable=False)
+    amount = db.Column(db.Numeric(12, 2), nullable=False)
+    reference = db.Column(db.String(80), nullable=True, default="")
+    paid_at = db.Column(db.DateTime, nullable=False, default=utc_now, index=True)
+
+    sale = db.relationship("Sale", back_populates="payments")
+
+    def __repr__(self) -> str:
+        return f"<SalePayment {self.method} {self.amount}>"
+
+
+class CustomerPayment(db.Model):
+    """Customer Udhaar / credit settlement payment."""
+
+    __tablename__ = "customer_payments"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_customer_payment_amount_pos"),
+        CheckConstraint("unallocated_amount >= 0", name="ck_customer_payment_unalloc_nonneg"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, index=True)
+    sale_id = db.Column(db.Integer, db.ForeignKey("sales.id", ondelete="SET NULL"), nullable=True, index=True)
+    amount = db.Column(db.Numeric(12, 2), nullable=False)
+    unallocated_amount = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    payment_method = db.Column(db.String(32), nullable=False, default="Cash")
+    reference = db.Column(db.String(80), nullable=True, default="")
+    notes = db.Column(db.String(255), nullable=True, default="")
+    payment_date = db.Column(db.DateTime, nullable=False, default=utc_now, index=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+    customer = db.relationship("Customer", back_populates="payments")
+
+    def __repr__(self) -> str:
+        return f"<CustomerPayment cust={self.customer_id} {self.amount}>"
+
+
+class Supplier(db.Model):
+    """Supplier directory record for purchases, payables, and returns."""
+
+    __tablename__ = "suppliers"
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = db.Column(db.String(150), nullable=False, index=True)
+    phone = db.Column(db.String(40), nullable=False, index=True)
+    email = db.Column(db.String(120), nullable=True, default="")
+    address = db.Column(db.Text, nullable=True, default="")
+    tax_id = db.Column(db.String(64), nullable=True, default="")
+    opening_balance = db.Column(
+        db.Numeric(12, 2), nullable=False, default=Decimal("0.00"), server_default="0.00"
+    )
+    notes = db.Column(db.Text, nullable=True, default="")
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utc_now, onupdate=utc_now)
+
+    purchases = db.relationship(
+        "Purchase", back_populates="supplier", order_by="Purchase.purchase_date.desc()"
+    )
+    payments = db.relationship(
+        "SupplierPayment",
+        back_populates="supplier",
+        cascade="all, delete-orphan",
+        order_by="SupplierPayment.payment_date.desc(), SupplierPayment.id.desc()",
+        passive_deletes=True,
+    )
+
+    @property
+    def total_purchased(self) -> Decimal:
+        total = sum(
+            (Decimal(p.total_cost or 0) - p.returned_total for p in self.purchases if p.status == "RECEIVED"),
+            Decimal("0.00"),
+        )
+        return max(Decimal("0.00"), total).quantize(Decimal("0.01"))
+
+    @property
+    def outstanding_balance(self) -> Decimal:
+        po_due = sum(
+            (Decimal(p.due_amount or 0) for p in self.purchases if p.status == "RECEIVED"),
+            Decimal("0.00"),
+        )
+        unallocated = sum((Decimal(pm.unallocated_amount or 0) for pm in self.payments), Decimal("0.00"))
+        raw = Decimal(self.opening_balance or 0) + po_due - unallocated
+        return max(Decimal("0.00"), raw).quantize(Decimal("0.01"))
+
+    def __repr__(self) -> str:
+        return f"<Supplier {self.name}>"
+
+
+class SupplierPayment(db.Model):
+    """Payment made to a supplier against pending payables or purchases."""
+
+    __tablename__ = "supplier_payments"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_supplier_payment_amount_pos"),
+        CheckConstraint("unallocated_amount >= 0", name="ck_supplier_payment_unalloc_nonneg"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    supplier_id = db.Column(db.Integer, db.ForeignKey("suppliers.id", ondelete="CASCADE"), nullable=False, index=True)
+    purchase_id = db.Column(db.Integer, db.ForeignKey("purchases.id", ondelete="SET NULL"), nullable=True, index=True)
+    amount = db.Column(db.Numeric(12, 2), nullable=False)
+    unallocated_amount = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    payment_method = db.Column(db.String(32), nullable=False, default="Bank Transfer")
+    reference = db.Column(db.String(80), nullable=True, default="")
+    notes = db.Column(db.String(255), nullable=True, default="")
+    payment_date = db.Column(db.DateTime, nullable=False, default=utc_now, index=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+    supplier = db.relationship("Supplier", back_populates="payments")
+
+    def __repr__(self) -> str:
+        return f"<SupplierPayment sup={self.supplier_id} {self.amount}>"
+
+
+class PurchaseReturn(db.Model):
+    """Purchase return record deducting returned supplier stock."""
+
+    __tablename__ = "purchase_returns"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "return_number", name="uq_po_return_org_number"),
+        CheckConstraint("total_credit >= 0", name="ck_po_return_total_nonneg"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    return_number = db.Column(db.String(40), nullable=False, index=True)
+    purchase_id = db.Column(db.Integer, db.ForeignKey("purchases.id", ondelete="CASCADE"), nullable=False, index=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    reason = db.Column(db.String(255), nullable=False)
+    total_credit = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    return_date = db.Column(db.DateTime, nullable=False, default=utc_now, index=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+    purchase = db.relationship("Purchase", back_populates="returns")
+    items = db.relationship(
+        "PurchaseReturnItem",
+        back_populates="purchase_return",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+    @property
+    def item_count(self) -> int:
+        return sum(i.quantity for i in self.items)
+
+    def __repr__(self) -> str:
+        return f"<PurchaseReturn {self.return_number}>"
+
+
+class PurchaseReturnItem(db.Model):
+    """Line item belonging to a PurchaseReturn."""
+
+    __tablename__ = "purchase_return_items"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_po_return_item_qty_pos"),
+        CheckConstraint("line_credit >= 0", name="ck_po_return_item_credit_nonneg"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    purchase_return_id = db.Column(
+        db.Integer, db.ForeignKey("purchase_returns.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    purchase_item_id = db.Column(
+        db.Integer, db.ForeignKey("purchase_items.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    product_id = db.Column(db.Integer, db.ForeignKey("products.id", ondelete="SET NULL"), nullable=True, index=True)
+    product_sku = db.Column(db.String(50), nullable=False)
+    product_name = db.Column(db.String(150), nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+    unit_cost = db.Column(db.Numeric(12, 2), nullable=False)
+    line_credit = db.Column(db.Numeric(12, 2), nullable=False)
+
+    purchase_return = db.relationship("PurchaseReturn", back_populates="items")
+    purchase_item = db.relationship("PurchaseItem", back_populates="return_items")
+
+
+class ExpenseCategory(db.Model):
+    """Expense category classification scoped to an organization."""
+
+    __tablename__ = "expense_categories"
+    __table_args__ = (UniqueConstraint("organization_id", "name", name="uq_expense_cat_org_name"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = db.Column(db.String(80), nullable=False, index=True)
+    color = db.Column(db.String(20), nullable=False, default="#dc2626")
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+    expenses = db.relationship("Expense", back_populates="category", lazy="dynamic")
+
+    def __repr__(self) -> str:
+        return f"<ExpenseCategory {self.name}>"
+
+
+class Expense(db.Model):
+    """Business operating expense record."""
+
+    __tablename__ = "expenses"
+    __table_args__ = (CheckConstraint("amount > 0", name="ck_expense_amount_pos"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    expense_category_id = db.Column(
+        db.Integer, db.ForeignKey("expense_categories.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    title = db.Column(db.String(150), nullable=False)
+    amount = db.Column(db.Numeric(12, 2), nullable=False)
+    payment_method = db.Column(db.String(32), nullable=False, default="Cash")
+    expense_date = db.Column(db.Date, nullable=False, index=True)
+    reference = db.Column(db.String(80), nullable=True, default="")
+    notes = db.Column(db.Text, nullable=True, default="")
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+
+    category = db.relationship("ExpenseCategory", back_populates="expenses")
+
+    def __repr__(self) -> str:
+        return f"<Expense {self.title} {self.amount}>"

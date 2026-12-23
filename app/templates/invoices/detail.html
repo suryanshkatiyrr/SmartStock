@@ -125,6 +125,29 @@
             <span class="fw-bold fs-6">Total Amount</span>
             <span class="fw-bold fs-5 text-primary tabular-nums">{{ currency }}{{ "{:,.2f}".format(sale.total_amount) }}</span>
           </div>
+          {% if sale.paid_amount > 0 or sale.due_amount > 0 %}
+            <div class="d-flex justify-content-between mt-2 small">
+              <span class="text-muted">Amount Paid</span>
+              <span class="fw-semibold text-success tabular-nums">{{ currency }}{{ "{:,.2f}".format(sale.paid_amount) }}</span>
+            </div>
+          {% endif %}
+          {% if sale.due_amount > 0 %}
+            <div class="d-flex justify-content-between mt-1 small text-danger">
+              <span class="fw-semibold">Balance Due (Udhaar)</span>
+              <span class="fw-bold tabular-nums">{{ currency }}{{ "{:,.2f}".format(sale.due_amount) }}</span>
+            </div>
+          {% endif %}
+          {% if sale.payments and sale.payments|length > 1 %}
+            <div class="border-top pt-2 mt-2">
+              <div class="text-muted small fw-semibold mb-1">Split Payment Breakdown</div>
+              {% for leg in sale.payments %}
+                <div class="d-flex justify-content-between small">
+                  <span class="text-muted">{{ leg.method }}</span>
+                  <span class="tabular-nums">{{ currency }}{{ "{:,.2f}".format(leg.amount) }}</span>
+                </div>
+              {% endfor %}
+            </div>
+          {% endif %}
           {% if sale.returned_total > 0 %}
             <div class="d-flex justify-content-between mt-2 small text-danger">
               <span>Returned / Refunded</span>

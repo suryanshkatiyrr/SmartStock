@@ -15,9 +15,15 @@
   </div>
 </div>
 
+<div class="filter-pill-group mb-3">
+  <a href="{{ url_for('customers.index', q=search) }}" class="filter-pill {% if not due_only %}active{% endif %}">All Customers</a>
+  <a href="{{ url_for('customers.index', q=search, due='1') }}" class="filter-pill {% if due_only %}active{% endif %}">With Udhaar / Balance Due</a>
+</div>
+
 <div class="saas-card mb-4">
   <div class="saas-card-body">
     <form method="GET" action="{{ url_for('customers.index') }}" class="row g-2 align-items-end">
+      {% if due_only %}<input type="hidden" name="due" value="1">{% endif %}
       <div class="col-md-8">
         <label class="form-label">Search Customers</label>
         <div class="input-group">
@@ -27,7 +33,7 @@
       </div>
       <div class="col-md-4 d-flex gap-2">
         <button type="submit" class="btn btn-primary flex-grow-1">Search</button>
-        {% if search %}
+        {% if search or due_only %}
           <a href="{{ url_for('customers.index') }}" class="btn btn-soft">Reset</a>
         {% endif %}
       </div>
@@ -51,6 +57,7 @@
           <th>Email</th>
           <th class="text-end">Orders</th>
           <th class="text-end">Total Spent</th>
+          <th class="text-end">Udhaar Due</th>
           <th class="text-end">Actions</th>
         </tr>
       </thead>
@@ -72,11 +79,14 @@
             </td>
             <td class="tabular-nums">{{ cust.phone }}</td>
             <td class="text-muted">{{ cust.email or '—' }}</td>
-            {% set cstat = customer_stats.get(cust.id, {'orders': 0, 'spent': 0}) %}
+            {% set cstat = customer_stats.get(cust.id, {'orders': 0, 'spent': 0, 'due': 0}) %}
             <td class="text-end tabular-nums">
               <span class="badge bg-light text-dark border">{{ cstat.orders }}</span>
             </td>
             <td class="text-end fw-bold text-primary tabular-nums">{{ currency }}{{ "{:,.2f}".format(cstat.spent) }}</td>
+            <td class="text-end fw-bold tabular-nums {% if cstat.due > 0 %}text-danger{% else %}text-success{% endif %}">
+              {{ currency }}{{ "{:,.2f}".format(cstat.due) }}
+            </td>
             <td class="text-end">
               <div class="d-inline-flex gap-1">
                 <a href="{{ url_for('customers.detail', customer_id=cust.id) }}" class="btn btn-icon btn-soft" data-bs-toggle="tooltip" title="Purchase History">
@@ -98,7 +108,7 @@
           </tr>
         {% else %}
           <tr>
-            <td colspan="6" class="empty-state">
+            <td colspan="7" class="empty-state">
               <div class="empty-state-icon"><i class="bi bi-people"></i></div>
               <h6 class="fw-bold mb-1">No customers found</h6>
               <p class="text-muted small mb-3">Add your first customer to link invoices and track lifetime purchases.</p>

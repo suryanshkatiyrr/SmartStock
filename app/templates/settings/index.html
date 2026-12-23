@@ -11,8 +11,10 @@
 </div>
 
 <div class="row g-4">
-  <!-- Store & Invoice Settings -->
-  <div class="col-lg-7">
+  {% if can('settings.store') or can('settings.team') %}
+  <!-- Store & Invoice Settings (Owner Only) -->
+  <div class="col-lg-7 d-flex flex-column gap-4">
+    {% if can('settings.store') %}
     <div class="saas-card">
       <div class="saas-card-header">
         <div>
@@ -89,7 +91,115 @@
         </form>
       </div>
     </div>
+    {% endif %}
+
+    {% if can('settings.team') %}
+    <!-- Team & Staff RBAC Management -->
+    <div class="saas-card">
+      <div class="saas-card-header">
+        <div>
+          <h6 class="fw-bold mb-0"><i class="bi bi-people me-1 text-primary"></i>Team &amp; Role Access Control</h6>
+          <small class="text-muted">Manage Managers, Cashiers, Accountants, and Staff inside {{ current_org.name if current_org else store.business_name }}</small>
+        </div>
+      </div>
+      <div class="saas-card-body">
+        <div class="table-responsive mb-4">
+          <table class="table table-saas align-middle">
+            <thead>
+              <tr>
+                <th>Member</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for m in team_members %}
+                <tr>
+                  <td>
+                    <div class="fw-semibold">{{ m.user.full_name }}</div>
+                    <div class="text-muted small">@{{ m.user.username }} &middot; {{ m.user.email }}</div>
+                  </td>
+                  <td>
+                    {% if m.user_id == current_user.id %}
+                      <span class="badge bg-primary-subtle text-primary text-capitalize">{{ m.role }}</span>
+                    {% else %}
+                      <form method="POST" action="{{ url_for('settings.update_member_role', member_id=m.id) }}" class="d-flex gap-1">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <select name="role" class="form-select form-select-sm" style="width: auto;">
+                          {% for r in ['manager', 'cashier', 'accountant', 'staff'] %}
+                            <option value="{{ r }}" {% if m.role == r %}selected{% endif %}>{{ r|capitalize }}</option>
+                          {% endfor %}
+                        </select>
+                        <button type="submit" class="btn btn-sm btn-soft">Save</button>
+                      </form>
+                    {% endif %}
+                  </td>
+                  <td>
+                    {% if m.is_active %}
+                      <span class="badge bg-success-subtle text-success">Active</span>
+                    {% else %}
+                      <span class="badge bg-secondary-subtle text-secondary">Inactive</span>
+                    {% endif %}
+                  </td>
+                  <td class="text-end">
+                    {% if m.user_id != current_user.id %}
+                      <form method="POST" action="{{ url_for('settings.toggle_member_status', member_id=m.id) }}" class="d-inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-sm {% if m.is_active %}btn-outline-danger{% else %}btn-outline-success{% endif %}">
+                          {% if m.is_active %}Deactivate{% else %}Activate{% endif %}
+                        </button>
+                      </form>
+                    {% else %}
+                      <span class="text-muted small">Primary Owner</span>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <h6 class="fw-semibold small text-uppercase text-muted mb-3">Add Team Member</h6>
+        <form method="POST" action="{{ url_for('settings.add_team_member') }}" novalidate>
+          {{ team_form.hidden_tag() }}
+          <div class="row g-2">
+            <div class="col-md-6">
+              {{ team_form.full_name.label(class="form-label small") }}
+              {{ team_form.full_name(class="form-control form-control-sm" ~ (" is-invalid" if team_form.full_name.errors else "")) }}
+              {% for err in team_form.full_name.errors %}<div class="text-danger small">{{ err }}</div>{% endfor %}
+            </div>
+            <div class="col-md-6">
+              {{ team_form.username.label(class="form-label small") }}
+              {{ team_form.username(class="form-control form-control-sm" ~ (" is-invalid" if team_form.username.errors else "")) }}
+              {% for err in team_form.username.errors %}<div class="text-danger small">{{ err }}</div>{% endfor %}
+            </div>
+            <div class="col-md-6">
+              {{ team_form.email.label(class="form-label small") }}
+              {{ team_form.email(class="form-control form-control-sm" ~ (" is-invalid" if team_form.email.errors else "")) }}
+              {% for err in team_form.email.errors %}<div class="text-danger small">{{ err }}</div>{% endfor %}
+            </div>
+            <div class="col-md-6">
+              {{ team_form.role.label(class="form-label small") }}
+              {{ team_form.role(class="form-select form-select-sm") }}
+            </div>
+            <div class="col-md-8">
+              {{ team_form.password.label(class="form-label small") }}
+              {{ team_form.password(class="form-control form-control-sm" ~ (" is-invalid" if team_form.password.errors else "")) }}
+              {% for err in team_form.password.errors %}<div class="text-danger small">{{ err }}</div>{% endfor %}
+            </div>
+            <div class="col-md-4 d-flex align-items-end">
+              <button type="submit" class="btn btn-primary btn-sm w-100">
+                <i class="bi bi-person-plus me-1"></i>Add Staff
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+    {% endif %}
   </div>
+  {% endif %}
 
   <!-- Admin Account & Invoice Header Preview -->
   <div class="col-lg-5 d-flex flex-column gap-4">

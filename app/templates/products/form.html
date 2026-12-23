@@ -22,7 +22,7 @@
         <h6 class="fw-bold mb-0">Product Information</h6>
       </div>
       <div class="saas-card-body">
-        <form method="POST" novalidate>
+        <form method="POST" enctype="multipart/form-data" novalidate>
           {{ form.hidden_tag() }}
           <div class="row g-3">
             <div class="col-md-4">
@@ -31,7 +31,18 @@
               {% for err in form.sku.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
             </div>
 
-            <div class="col-md-8">
+            <div class="col-md-4">
+              {{ form.barcode.label(class="form-label") }}
+              {{ form.barcode(class="form-control" ~ (" is-invalid" if form.barcode.errors else ""), placeholder="e.g. 8901234567890") }}
+              {% for err in form.barcode.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+
+            <div class="col-md-4">
+              {{ form.unit.label(class="form-label") }}
+              {{ form.unit(class="form-select") }}
+            </div>
+
+            <div class="col-md-6">
               {{ form.name.label(class="form-label") }}
               {{ form.name(class="form-control" ~ (" is-invalid" if form.name.errors else ""), placeholder="Product full name") }}
               {% for err in form.name.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
@@ -61,22 +72,41 @@
               {% for err in form.selling_price.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
             </div>
 
-            <div class="col-md-4">
+            <div class="col-md-3">
               {{ form.quantity.label(class="form-label") }}
               {{ form.quantity(class="form-control" ~ (" is-invalid" if form.quantity.errors else ""), min="0") }}
               {% for err in form.quantity.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
             </div>
 
-            <div class="col-md-4">
+            <div class="col-md-3">
               {{ form.min_stock_level.label(class="form-label") }}
               {{ form.min_stock_level(class="form-control" ~ (" is-invalid" if form.min_stock_level.errors else ""), min="0") }}
               {% for err in form.min_stock_level.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
             </div>
 
-            <div class="col-md-4 d-flex align-items-end pb-2">
+            <div class="col-md-6">
+              {{ form.image.label(class="form-label") }}
+              {{ form.image(class="form-control" ~ (" is-invalid" if form.image.errors else ""), accept="image/png,image/jpeg,image/webp") }}
+              {% for err in form.image.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+              {% if product and product.image_filename %}
+                <div class="d-flex align-items-center gap-2 mt-2">
+                  <img src="{{ url_for('products.image', filename=product.image_filename) }}" alt="{{ product.name }}" class="rounded border" style="width: 44px; height: 44px; object-fit: cover;">
+                  <div class="form-check">
+                    {{ form.remove_image(class="form-check-input") }}
+                    {{ form.remove_image.label(class="form-check-label small text-muted") }}
+                  </div>
+                </div>
+              {% endif %}
+            </div>
+
+            <div class="col-md-6 d-flex flex-column justify-content-end gap-2 pb-1">
+              <div class="form-check form-switch">
+                {{ form.track_batches(class="form-check-input") }}
+                {{ form.track_batches.label(class="form-check-label fw-semibold small") }}
+              </div>
               <div class="form-check form-switch">
                 {{ form.is_active(class="form-check-input") }}
-                {{ form.is_active.label(class="form-check-label fw-semibold") }}
+                {{ form.is_active.label(class="form-check-label fw-semibold small") }}
               </div>
             </div>
 

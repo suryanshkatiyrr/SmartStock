@@ -38,6 +38,20 @@
           {{ form.email(class="form-control" ~ (" is-invalid" if form.email.errors else ""), placeholder="customer@example.com") }}
           {% for err in form.email.errors %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
         </div>
+        <div class="col-md-6">
+          {{ form.opening_balance.label(class="form-label") }}
+          <div class="input-group">
+            <span class="input-group-text">{{ currency }}</span>
+            {{ form.opening_balance(class="form-control tabular-nums", step="0.01", min="0") }}
+          </div>
+        </div>
+        <div class="col-md-6">
+          {{ form.credit_limit.label(class="form-label") }}
+          <div class="input-group">
+            <span class="input-group-text">{{ currency }}</span>
+            {{ form.credit_limit(class="form-control tabular-nums", step="0.01", min="0", placeholder="No limit") }}
+          </div>
+        </div>
         <div class="col-md-12">
           {{ form.address.label(class="form-label") }}
           {{ form.address(class="form-control", rows="2", placeholder="Street address, city, state...") }}

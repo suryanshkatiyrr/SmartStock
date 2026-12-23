@@ -25,6 +25,10 @@ def migrate_sqlite_schema_if_needed(app: Flask) -> None:
         def cols(table_name: str) -> set[str]:
             return {r[1] for r in conn.execute(f"PRAGMA table_info({table_name})").fetchall()}
 
+        # Databases already managed by Alembic or Phase 3+ schema must never be rebuilt by legacy migration
+        if "alembic_version" in tables or "organization_id" in cols("products"):
+            return
+
         needs_migration = (
             "user_id" not in cols("store_settings")
             or "user_id" not in cols("categories")
@@ -40,8 +44,10 @@ def migrate_sqlite_schema_if_needed(app: Flask) -> None:
                     idx_name = idx[1]
                     is_unique = bool(idx[2])
                     if is_unique and idx_name.startswith("sqlite_autoindex_"):
-                        needs_migration = True
-                        break
+                        info = conn.execute(f"PRAGMA index_info('{idx_name}')").fetchall()
+                        if len(info) == 1:
+                            needs_migration = True
+                            break
 
         if not needs_migration:
             # Check incremental columns added in later versions

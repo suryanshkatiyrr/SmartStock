@@ -118,6 +118,56 @@
   </div>
 </div>
 
+<!-- Business Financial & Credit KPIs -->
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Purchases &amp; Expenses</div>
+        <div class="kpi-value fs-5 tabular-nums">{{ currency }}{{ "{:,.2f}".format(metrics.total_purchases + metrics.total_expenses) }}</div>
+        <div class="kpi-sub tabular-nums">PO: {{ currency }}{{ "{:,.2f}".format(metrics.total_purchases) }} &middot; Exp: {{ currency }}{{ "{:,.2f}".format(metrics.total_expenses) }}</div>
+      </div>
+      <div class="kpi-icon kpi-icon-rose"><i class="bi bi-wallet2"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Estimated Net Profit</div>
+        <div class="kpi-value fs-5 {% if metrics.net_profit >= 0 %}text-success{% else %}text-danger{% endif %} tabular-nums">{{ currency }}{{ "{:,.2f}".format(metrics.net_profit) }}</div>
+        <div class="kpi-sub tabular-nums">Gross Profit: {{ currency }}{{ "{:,.2f}".format(metrics.gross_profit) }}</div>
+      </div>
+      <div class="kpi-icon kpi-icon-emerald"><i class="bi bi-graph-up"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Customer Udhaar Due</div>
+        <div class="kpi-value fs-5 text-primary tabular-nums">{{ currency }}{{ "{:,.2f}".format(metrics.customer_receivables) }}</div>
+        <div class="kpi-sub"><a href="{{ url_for('customers.index', due='1') }}" class="text-decoration-none text-muted">Collect receivables &rarr;</a></div>
+      </div>
+      <div class="kpi-icon kpi-icon-blue"><i class="bi bi-journal-text"></i></div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="saas-card saas-card-hover kpi-card h-100">
+      <div>
+        <div class="kpi-label">Supplier Payables</div>
+        <div class="kpi-value fs-5 text-warning-emphasis tabular-nums">{{ currency }}{{ "{:,.2f}".format(metrics.supplier_payables) }}</div>
+        <div class="kpi-sub">
+          {% if metrics.expiring_batches_count > 0 %}
+            <a href="{{ url_for('inventory.index') }}" class="text-decoration-none text-danger fw-semibold">{{ metrics.expiring_batches_count }} batch(es) expiring &le;30d</a>
+          {% else %}
+            <a href="{{ url_for('suppliers.index') }}" class="text-decoration-none text-muted">Manage suppliers &rarr;</a>
+          {% endif %}
+        </div>
+      </div>
+      <div class="kpi-icon kpi-icon-amber"><i class="bi bi-building"></i></div>
+    </div>
+  </div>
+</div>
+
 <!-- Charts Row -->
 <div class="row g-3 mb-4">
   <div class="col-lg-7">

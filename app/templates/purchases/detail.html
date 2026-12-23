@@ -5,30 +5,53 @@
 {% block content %}
 <div class="page-header">
   <div>
-    <h2 class="page-header-title">Purchase Entry {{ purchase.purchase_number }}</h2>
+    <h2 class="page-header-title">Purchase {{ purchase.purchase_number }}</h2>
     <p class="page-header-subtitle">
-      Supplier: <strong>{{ purchase.supplier_name }}</strong>
+      Supplier:
+      {% if purchase.supplier_id %}
+        <a href="{{ url_for('suppliers.detail', supplier_id=purchase.supplier_id) }}" class="fw-bold text-decoration-none">{{ purchase.supplier_name }}</a>
+      {% else %}
+        <strong>{{ purchase.supplier_name }}</strong>
+      {% endif %}
       {% if purchase.supplier_invoice %} &middot; Ref: {{ purchase.supplier_invoice }}{% endif %}
       &middot; {{ purchase.purchase_date.strftime('%Y-%m-%d %H:%M UTC') }}
     </p>
   </div>
   <div class="page-header-actions">
-    <a href="{{ url_for('purchases.index') }}" class="btn btn-soft">
-      <i class="bi bi-arrow-left me-1"></i>All Purchases
-    </a>
-    <a href="{{ url_for('inventory.index') }}" class="btn btn-primary">
-      <i class="bi bi-layers me-1"></i>View Stock Movements
-    </a>
+    <a href="{{ url_for('purchases.index') }}" class="btn btn-soft"><i class="bi bi-arrow-left me-1"></i>All Purchases</a>
+    {% if purchase.status in ['DRAFT', 'ORDERED'] and can('purchases.write') %}
+      <form method="POST" action="{{ url_for('purchases.receive', purchase_id=purchase.id) }}" class="d-inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-success"><i class="bi bi-box-arrow-in-down me-1"></i>Mark Received &amp; Add Stock</button>
+      </form>
+    {% endif %}
+    {% if purchase.has_returnable_items and can('purchases.return') %}
+      <a href="{{ url_for('purchases.process_return', purchase_id=purchase.id) }}" class="btn btn-outline-danger">
+        <i class="bi bi-arrow-return-left me-1"></i>Purchase Return
+      </a>
+    {% endif %}
+    {% if purchase.supplier_id and purchase.due_amount > 0 %}
+      <a href="{{ url_for('suppliers.detail', supplier_id=purchase.supplier_id) }}" class="btn btn-primary">
+        <i class="bi bi-cash me-1"></i>Pay Supplier
+      </a>
+    {% endif %}
   </div>
 </div>
 
-<div class="saas-card mx-auto" style="max-width: 860px;">
+<div class="saas-card mx-auto mb-4" style="max-width: 900px;">
   <div class="saas-card-header">
     <div>
-      <h6 class="fw-bold mb-0">Received Inventory Summary</h6>
-      <small class="text-muted">{{ purchase.item_count }} total unit{% if purchase.item_count != 1 %}s{% endif %} added to stock</small>
+      <h6 class="fw-bold mb-0">Order &amp; Payment Summary</h6>
+      <small class="text-muted">{{ purchase.item_count }} total unit{% if purchase.item_count != 1 %}s{% endif %}</small>
     </div>
-    <span class="badge bg-success-subtle text-success rounded-pill px-3 py-2">Received</span>
+    <div class="d-flex gap-2">
+      <span class="badge {% if purchase.status == 'RECEIVED' %}bg-success-subtle text-success{% elif purchase.status == 'ORDERED' %}bg-primary-subtle text-primary{% else %}bg-secondary-subtle text-secondary{% endif %} rounded-pill px-3 py-2">
+        {{ purchase.status }}
+      </span>
+      <span class="badge {% if purchase.payment_status == 'Paid' %}bg-success-subtle text-success{% elif purchase.payment_status == 'Partial' %}bg-warning-subtle text-warning-emphasis{% else %}bg-danger-subtle text-danger{% endif %} rounded-pill px-3 py-2">
+        {{ purchase.payment_status }}
+      </span>
+    </div>
   </div>
   <div class="table-responsive">
     <table class="table table-saas">
@@ -37,7 +60,8 @@
           <th>#</th>
           <th>SKU</th>
           <th>Product</th>
-          <th class="text-end">Qty Received</th>
+          <th>Batch / Expiry</th>
+          <th class="text-end">Qty</th>
           <th class="text-end">Unit Cost</th>
           <th class="text-end">Line Total</th>
         </tr>
@@ -48,7 +72,12 @@
             <td class="text-muted tabular-nums">{{ loop.index }}</td>
             <td><span class="sku-badge">{{ item.product_sku }}</span></td>
             <td class="fw-semibold">{{ item.product_name }}</td>
-            <td class="text-end fw-bold text-success tabular-nums">+{{ item.quantity }}</td>
+            <td class="small text-muted">
+              {% if item.batch_number %}<code>{{ item.batch_number }}</code>{% endif %}
+              {% if item.expiry_date %} (Exp: {{ item.expiry_date.strftime('%Y-%m-%d') }}){% endif %}
+              {% if not item.batch_number and not item.expiry_date %}&mdash;{% endif %}
+            </td>
+            <td class="text-end fw-bold text-success tabular-nums">{{ item.quantity }}</td>
             <td class="text-end tabular-nums">{{ currency }}{{ "{:,.2f}".format(item.unit_cost) }}</td>
             <td class="text-end fw-bold tabular-nums">{{ currency }}{{ "{:,.2f}".format(item.line_total) }}</td>
           </tr>
@@ -56,9 +85,19 @@
       </tbody>
       <tfoot>
         <tr class="table-light">
-          <td colspan="5" class="text-end fw-bold">Total Purchase Cost</td>
+          <td colspan="6" class="text-end fw-bold">Total Purchase Cost</td>
           <td class="text-end fw-bold fs-6 text-primary tabular-nums">{{ currency }}{{ "{:,.2f}".format(purchase.total_cost) }}</td>
         </tr>
+        <tr>
+          <td colspan="6" class="text-end text-muted small">Amount Paid</td>
+          <td class="text-end text-success fw-semibold tabular-nums">{{ currency }}{{ "{:,.2f}".format(purchase.paid_amount or 0) }}</td>
+        </tr>
+        {% if purchase.due_amount and purchase.due_amount > 0 %}
+        <tr>
+          <td colspan="6" class="text-end text-danger fw-semibold small">Pending Payable</td>
+          <td class="text-end text-danger fw-bold tabular-nums">{{ currency }}{{ "{:,.2f}".format(purchase.due_amount) }}</td>
+        </tr>
+        {% endif %}
       </tfoot>
     </table>
   </div>
@@ -68,4 +107,36 @@
     </div>
   {% endif %}
 </div>
+
+{% if purchase.returns %}
+<div class="saas-card mx-auto" style="max-width: 900px;">
+  <div class="saas-card-header">
+    <h6 class="fw-bold mb-0 text-danger">Supplier Purchase Returns</h6>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-saas">
+      <thead>
+        <tr>
+          <th>Return #</th>
+          <th>Date</th>
+          <th>Reason</th>
+          <th class="text-end">Units</th>
+          <th class="text-end">Credit Value</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ret in purchase.returns %}
+          <tr>
+            <td class="fw-semibold tabular-nums">{{ ret.return_number }}</td>
+            <td class="text-muted small tabular-nums">{{ ret.return_date.strftime('%Y-%m-%d %H:%M') }}</td>
+            <td class="small">{{ ret.reason }}</td>
+            <td class="text-end tabular-nums">{{ ret.item_count }}</td>
+            <td class="text-end fw-bold text-danger tabular-nums">{{ currency }}{{ "{:,.2f}".format(ret.total_credit) }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
 {% endblock %}

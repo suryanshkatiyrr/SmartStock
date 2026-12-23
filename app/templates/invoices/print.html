@@ -97,6 +97,18 @@
             <td class="fw-bold fs-5">Total:</td>
             <td class="text-end fw-bold fs-5">{{ currency }}{{ "{:,.2f}".format(sale.total_amount) }}</td>
           </tr>
+          {% if sale.paid_amount > 0 or sale.due_amount > 0 %}
+            <tr>
+              <td class="text-muted">Paid:</td>
+              <td class="text-end">{{ currency }}{{ "{:,.2f}".format(sale.paid_amount) }}</td>
+            </tr>
+          {% endif %}
+          {% if sale.due_amount > 0 %}
+            <tr>
+              <td class="text-danger fw-bold">Balance Due (Udhaar):</td>
+              <td class="text-end text-danger fw-bold">{{ currency }}{{ "{:,.2f}".format(sale.due_amount) }}</td>
+            </tr>
+          {% endif %}
         </table>
       </div>
     </div>
