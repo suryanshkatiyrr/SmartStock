@@ -1,6 +1,7 @@
 from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import or_
+from sqlalchemy.orm import selectinload
 
 from app.models import Product, Purchase
 from app.services import create_purchase_entry, get_owned_or_404, get_store_settings
@@ -22,8 +23,18 @@ def index():
                 Purchase.supplier_invoice.ilike(like_term),
             )
         )
-    purchases = query.order_by(Purchase.purchase_date.desc(), Purchase.id.desc()).all()
-    return render_template("purchases/index.html", purchases=purchases, search=search)
+    page = max(1, request.args.get("page", 1, type=int))
+    pagination = (
+        query.options(selectinload(Purchase.items))
+        .order_by(Purchase.purchase_date.desc(), Purchase.id.desc())
+        .paginate(page=page, per_page=25, error_out=False)
+    )
+    return render_template(
+        "purchases/index.html",
+        purchases=pagination.items,
+        pagination=pagination,
+        search=search,
+    )
 
 
 @purchases_bp.route("/new", methods=["GET", "POST"])

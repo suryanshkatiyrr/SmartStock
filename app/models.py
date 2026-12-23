@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -39,6 +40,12 @@ class User(UserMixin, db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     role = db.Column(db.String(32), nullable=False, default="owner")
     active = db.Column(db.Boolean, nullable=False, default=True)
+    auth_token_version = db.Column(
+        db.String(36),
+        nullable=False,
+        default=lambda: uuid.uuid4().hex,
+        server_default="legacy-v1",
+    )
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
     updated_at = db.Column(db.DateTime, nullable=False, default=utc_now, onupdate=utc_now)
 
@@ -52,10 +59,17 @@ class User(UserMixin, db.Model):
     purchases = db.relationship("Purchase", back_populates="user", lazy="dynamic")
     sale_returns = db.relationship("SaleReturn", back_populates="user", lazy="dynamic")
     stock_movements = db.relationship("StockMovement", back_populates="user", lazy="dynamic")
+    audit_logs = db.relationship("AuditLog", back_populates="user", lazy="dynamic")
 
     @property
     def is_active(self) -> bool:
         return bool(self.active)
+
+    def get_id(self) -> str:
+        return f"{self.id}:{self.auth_token_version or ''}"
+
+    def rotate_session_token(self) -> None:
+        self.auth_token_version = uuid.uuid4().hex
 
     def set_password(self, password: str) -> None:
         self.password_hash = generate_password_hash(password)
@@ -479,3 +493,23 @@ class StockMovement(db.Model):
 
     def __repr__(self) -> str:
         return f"<StockMovement {self.product_sku} {self.quantity_change:+d}>"
+
+
+class AuditLog(db.Model):
+    """Security and business action audit trail."""
+
+    __tablename__ = "audit_logs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    action = db.Column(db.String(64), nullable=False, index=True)
+    entity_type = db.Column(db.String(64), nullable=False, index=True)
+    entity_id = db.Column(db.Integer, nullable=True, index=True)
+    details = db.Column(db.Text, nullable=True, default="")
+    ip_address = db.Column(db.String(64), nullable=True, default="")
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now, index=True)
+
+    user = db.relationship("User", back_populates="audit_logs")
+
+    def __repr__(self) -> str:
+        return f"<AuditLog {self.action} {self.entity_type}:{self.entity_id}>"

@@ -1,9 +1,10 @@
 from flask import Blueprint, flash, redirect, render_template, url_for
 from flask_login import current_user, login_required
+from sqlalchemy import func
 
 from app.forms import CategoryForm
-from app.models import Category, db
-from app.services import get_owned_or_404
+from app.models import Category, Product, db
+from app.services import get_owned_or_404, log_audit_event
 
 categories_bp = Blueprint("categories", __name__, url_prefix="/categories")
 
@@ -38,7 +39,18 @@ def index():
         .order_by(Category.name.asc())
         .all()
     )
-    return render_template("categories/index.html", categories=categories, form=form)
+    product_counts = dict(
+        db.session.query(Product.category_id, func.count(Product.id))
+        .filter(Product.user_id == current_user.id)
+        .group_by(Product.category_id)
+        .all()
+    )
+    return render_template(
+        "categories/index.html",
+        categories=categories,
+        product_counts=product_counts,
+        form=form,
+    )
 
 
 @categories_bp.route("/<int:category_id>/edit", methods=["GET", "POST"])
@@ -77,8 +89,16 @@ def delete(category_id: int):
         )
         return redirect(url_for("categories.index"))
 
+    cid = category.id
     name = category.name
     db.session.delete(category)
+    log_audit_event(
+        action="category.delete",
+        entity_type="category",
+        user_id=current_user.id,
+        entity_id=cid,
+        details=f"Deleted category '{name}'",
+    )
     db.session.commit()
     flash(f"Category '{name}' deleted.", "info")
     return redirect(url_for("categories.index"))

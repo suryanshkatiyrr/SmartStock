@@ -27,19 +27,29 @@ def build_engine_options(db_uri: str) -> dict:
     return {
         "pool_pre_ping": True,
         "pool_recycle": 300,
+        "pool_size": 3,
+        "max_overflow": 2,
     }
+
+
+DEV_DEFAULT_SECRET_KEY = "smartstock-dev-secret-key-change-me"
 
 
 class Config:
     """Base application configuration."""
 
-    SECRET_KEY = os.environ.get("SECRET_KEY") or "smartstock-dev-secret-key-change-me"
+    SECRET_KEY = os.environ.get("SECRET_KEY") or DEV_DEFAULT_SECRET_KEY
     SQLALCHEMY_DATABASE_URI = normalize_database_url(os.environ.get("DATABASE_URL"))
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = build_engine_options(SQLALCHEMY_DATABASE_URI)
 
+    MAX_CONTENT_LENGTH = 4 * 1024 * 1024  # 4 MB request cap
+
     WTF_CSRF_ENABLED = True
     WTF_CSRF_TIME_LIMIT = 3600
+
+    RATELIMIT_ENABLED = os.environ.get("RATELIMIT_ENABLED", "1") == "1"
+    RATELIMIT_HEADERS_ENABLED = True
 
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
@@ -65,6 +75,7 @@ class TestingConfig(Config):
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
     SQLALCHEMY_ENGINE_OPTIONS = {"connect_args": {"check_same_thread": False}}
     WTF_CSRF_ENABLED = False
+    RATELIMIT_ENABLED = False
 
 
 class ProductionConfig(Config):

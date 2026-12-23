@@ -2,18 +2,16 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import Flask, flash, redirect, render_template, request, url_for
-from flask_login import LoginManager, current_user
-from flask_wtf.csrf import CSRFError, CSRFProtect
+from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
+from flask_login import current_user
+from flask_wtf.csrf import CSRFError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from app.extensions import csrf, limiter, login_manager, migrate
 from app.migrations import migrate_sqlite_schema_if_needed
 from app.models import Product, StoreSetting, User, db
 from app.routes import ALL_BLUEPRINTS
-from config import config_by_name
-
-login_manager = LoginManager()
-csrf = CSRFProtect()
+from config import DEV_DEFAULT_SECRET_KEY, config_by_name
 
 
 def create_app(config_name: str | None = None, config_overrides: dict | None = None) -> Flask:
@@ -26,23 +24,40 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
     if config_overrides:
         app.config.update(config_overrides)
 
+    if env_name == "production" and not app.config.get("TESTING"):
+        secret = app.config.get("SECRET_KEY") or ""
+        if secret == DEV_DEFAULT_SECRET_KEY or len(secret) < 16:
+            raise RuntimeError(
+                "SECRET_KEY must be configured with a strong secret (>= 16 characters) in production."
+            )
+
     # Support Render / reverse-proxy TLS headers
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
 
     db.init_app(app)
+    migrate.init_app(app, db)
     login_manager.init_app(app)
     csrf.init_app(app)
+    limiter.init_app(app)
 
     login_manager.login_view = "auth.login"
     login_manager.login_message = "Please sign in to access SmartStock."
     login_manager.login_message_category = "info"
 
     @login_manager.user_loader
-    def load_user(user_id: str):
+    def load_user(user_id_token: str):
+        if not user_id_token:
+            return None
         try:
-            return db.session.get(User, int(user_id))
+            if ":" in user_id_token:
+                raw_id, token_version = user_id_token.split(":", 1)
+                user = db.session.get(User, int(raw_id))
+                if user is None or (user.auth_token_version or "") != token_version:
+                    return None
+                return user
+            return db.session.get(User, int(user_id_token))
         except (TypeError, ValueError):
             return None
 
@@ -54,6 +69,24 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            (
+                "default-src 'self'; "
+                "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
+                "font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net; "
+                "img-src 'self' data:; "
+                "connect-src 'self'; "
+                "object-src 'none'; "
+                "base-uri 'self'; "
+                "frame-ancestors 'self'"
+            ),
+        )
+        if request.is_secure or (not app.debug and not app.testing):
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
 
         # Never allow browsers or service workers to cache private pages, invoices, or exports
         if not request.path.startswith("/static/") and request.path not in {
@@ -61,6 +94,7 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
             "/sw.js",
             "/offline",
             "/health",
+            "/health/ready",
         }:
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private, max-age=0"
             response.headers["Pragma"] = "no-cache"
@@ -94,11 +128,19 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
         except Exception:
             pass
         currency = store.currency_symbol if store else app.config.get("CURRENCY_SYMBOL", "$")
+
+        def paginate_url(endpoint: str, page: int) -> str:
+            args = request.args.to_dict(flat=False)
+            args["page"] = [str(page)]
+            view_args = request.view_args or {}
+            return url_for(endpoint, **{**view_args, **args})
+
         return {
             "store_settings": store,
             "currency": currency,
             "low_stock_badge_count": alert_count,
             "current_year": datetime.now(timezone.utc).year,
+            "paginate_url": paginate_url,
         }
 
     @app.errorhandler(404)
@@ -138,6 +180,20 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
             500,
         )
 
+    @app.errorhandler(429)
+    def rate_limit_error(_error):
+        if request.is_json:
+            return jsonify({"success": False, "error": "Too many requests. Please wait a moment and try again."}), 429
+        return (
+            render_template(
+                "errors/error.html",
+                code=429,
+                title="Too Many Requests",
+                message="Too many attempts in a short period. Please wait a minute and try again.",
+            ),
+            429,
+        )
+
     @app.errorhandler(CSRFError)
     def handle_csrf_error(error):
         if request.is_json:
@@ -145,8 +201,11 @@ def create_app(config_name: str | None = None, config_overrides: dict | None = N
         flash("Your security token expired. Please submit the form again.", "warning")
         return redirect(request.referrer or url_for("dashboard.index"))
 
-    with app.app_context():
-        migrate_sqlite_schema_if_needed(app)
-        db.create_all()
+    if app.config.get("TESTING") or (
+        env_name != "production" and os.environ.get("SMARTSTOCK_SKIP_CREATE_ALL") != "1"
+    ):
+        with app.app_context():
+            migrate_sqlite_schema_if_needed(app)
+            db.create_all()
 
     return app

@@ -4,13 +4,16 @@ from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy import or_
 
+from app.extensions import limiter
 from app.forms import LoginForm, RegisterForm
 from app.models import StoreSetting, User, db
+from app.services import log_audit_event
 
 auth_bp = Blueprint("auth", __name__)
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])
+@limiter.limit("10 per minute", methods=["POST"])
 def login():
     if current_user.is_authenticated:
         return redirect(url_for("dashboard.index"))
@@ -24,9 +27,25 @@ def login():
 
         if user and user.check_password(form.password.data):
             if not user.is_active:
+                log_audit_event(
+                    action="auth.login.blocked_inactive",
+                    entity_type="user",
+                    user_id=user.id,
+                    entity_id=user.id,
+                    details=f"Inactive account login attempt ({user.username})",
+                    commit=True,
+                )
                 flash("Your account has been deactivated. Contact support.", "danger")
                 return render_template("auth/login.html", form=form)
             login_user(user, remember=form.remember_me.data)
+            log_audit_event(
+                action="auth.login.success",
+                entity_type="user",
+                user_id=user.id,
+                entity_id=user.id,
+                details=f"User {user.username} signed in",
+                commit=True,
+            )
             next_page = request.args.get("next", "")
             parsed = urlsplit(next_page)
             if (
@@ -41,12 +60,21 @@ def login():
             flash(f"Welcome back, {user.full_name}!", "success")
             return redirect(url_for("dashboard.index"))
 
+        log_audit_event(
+            action="auth.login.failure",
+            entity_type="user",
+            user_id=user.id if user else None,
+            entity_id=user.id if user else None,
+            details=f"Failed login attempt for identifier '{identifier[:64]}'",
+            commit=True,
+        )
         flash("Invalid username/email or password.", "danger")
 
     return render_template("auth/login.html", form=form)
 
 
 @auth_bp.route("/register", methods=["GET", "POST"])
+@limiter.limit("5 per minute", methods=["POST"])
 def register():
     if current_user.is_authenticated:
         return redirect(url_for("dashboard.index"))
@@ -80,6 +108,13 @@ def register():
                 business_email=email,
             )
             db.session.add(store_setting)
+            log_audit_event(
+                action="auth.register",
+                entity_type="user",
+                user_id=user.id,
+                entity_id=user.id,
+                details=f"Registered user {user.username} ({shop_name})",
+            )
             db.session.commit()
 
             login_user(user)
@@ -92,6 +127,16 @@ def register():
 @auth_bp.route("/logout", methods=["POST"])
 @login_required
 def logout():
+    uid = current_user.id
+    uname = current_user.username
     logout_user()
+    log_audit_event(
+        action="auth.logout",
+        entity_type="user",
+        user_id=uid,
+        entity_id=uid,
+        details=f"User {uname} signed out",
+        commit=True,
+    )
     flash("You have been signed out securely.", "info")
     return redirect(url_for("auth.login"))

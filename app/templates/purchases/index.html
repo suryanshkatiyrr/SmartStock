@@ -41,7 +41,7 @@
 <div class="saas-card">
   <div class="saas-card-header">
     <div>
-      <h6 class="fw-bold mb-0">Recorded Purchases ({{ purchases|length }})</h6>
+      <h6 class="fw-bold mb-0">Recorded Purchases ({{ pagination.total }})</h6>
       <small class="text-muted">Every purchase entry logs corresponding PURCHASE stock movements</small>
     </div>
   </div>
@@ -94,5 +94,8 @@
       </tbody>
     </table>
   </div>
+  {% with pagination=pagination, endpoint='purchases.index' %}
+    {% include "_pagination.html" %}
+  {% endwith %}
 </div>
 {% endblock %}

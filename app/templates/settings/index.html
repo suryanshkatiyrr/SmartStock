@@ -147,6 +147,19 @@
           </div>
           <button type="submit" class="btn btn-primary w-100">Update Account</button>
         </form>
+        <hr class="my-3">
+        <div class="d-flex justify-content-between align-items-center gap-2">
+          <div>
+            <div class="small fw-semibold">Active Sessions</div>
+            <div class="text-muted small">Invalidate sessions on all other devices.</div>
+          </div>
+          <form method="post" action="{{ url_for('settings.revoke_sessions') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-outline-danger btn-sm text-nowrap">
+              <i class="bi bi-shield-lock me-1"></i>Sign Out All Devices
+            </button>
+          </form>
+        </div>
       </div>
     </div>
 

@@ -50,7 +50,7 @@
 <div class="saas-card">
   <div class="saas-card-header">
     <div>
-      <h6 class="fw-bold mb-0">Recorded Sales ({{ sales|length }})</h6>
+      <h6 class="fw-bold mb-0">Recorded Sales ({{ pagination.total }})</h6>
       <small class="text-muted">Click any invoice number to view, print, or export PDF</small>
     </div>
   </div>
@@ -109,5 +109,8 @@
       </tbody>
     </table>
   </div>
+  {% with pagination=pagination, endpoint='sales.index' %}
+    {% include "_pagination.html" %}
+  {% endwith %}
 </div>
 {% endblock %}

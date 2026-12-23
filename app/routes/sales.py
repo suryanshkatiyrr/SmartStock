@@ -3,6 +3,7 @@ from decimal import Decimal, InvalidOperation
 from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import or_
+from sqlalchemy.orm import selectinload
 
 from app.models import Customer, Product, Sale
 from app.services import create_sale_transaction, get_owned_or_404, get_store_settings
@@ -28,10 +29,16 @@ def index():
     if payment_method:
         query = query.filter(Sale.payment_method == payment_method)
 
-    sales = query.order_by(Sale.sale_date.desc(), Sale.id.desc()).all()
+    page = max(1, request.args.get("page", 1, type=int))
+    pagination = (
+        query.options(selectinload(Sale.items))
+        .order_by(Sale.sale_date.desc(), Sale.id.desc())
+        .paginate(page=page, per_page=25, error_out=False)
+    )
     return render_template(
         "sales/index.html",
-        sales=sales,
+        sales=pagination.items,
+        pagination=pagination,
         search=search,
         payment_method=payment_method,
     )

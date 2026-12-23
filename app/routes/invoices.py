@@ -3,6 +3,7 @@ import io
 from flask import Blueprint, flash, jsonify, redirect, render_template, request, send_file, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import or_
+from sqlalchemy.orm import selectinload
 
 from app.models import Sale
 from app.services import (
@@ -28,8 +29,18 @@ def index():
                 Sale.customer_name_snapshot.ilike(like_term),
             )
         )
-    invoices = query.order_by(Sale.sale_date.desc(), Sale.id.desc()).all()
-    return render_template("invoices/index.html", invoices=invoices, search=search)
+    page = max(1, request.args.get("page", 1, type=int))
+    pagination = (
+        query.options(selectinload(Sale.items))
+        .order_by(Sale.sale_date.desc(), Sale.id.desc())
+        .paginate(page=page, per_page=25, error_out=False)
+    )
+    return render_template(
+        "invoices/index.html",
+        invoices=pagination.items,
+        pagination=pagination,
+        search=search,
+    )
 
 
 @invoices_bp.route("/<int:sale_id>")

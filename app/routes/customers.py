@@ -1,10 +1,12 @@
+from decimal import Decimal
+
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 
 from app.forms import CustomerForm
-from app.models import Customer, db
-from app.services import get_owned_or_404
+from app.models import Customer, Sale, db
+from app.services import get_owned_or_404, log_audit_event
 
 customers_bp = Blueprint("customers", __name__, url_prefix="/customers")
 
@@ -23,8 +25,33 @@ def index():
                 Customer.email.ilike(like_term),
             )
         )
-    customers = query.order_by(Customer.name.asc()).all()
-    return render_template("customers/index.html", customers=customers, search=search)
+    page = max(1, request.args.get("page", 1, type=int))
+    pagination = query.order_by(Customer.name.asc()).paginate(page=page, per_page=25, error_out=False)
+    customers = pagination.items
+    cust_ids = [c.id for c in customers]
+    customer_stats = {}
+    if cust_ids:
+        stats_rows = (
+            db.session.query(
+                Sale.customer_id,
+                func.count(Sale.id),
+                func.coalesce(func.sum(Sale.total_amount), Decimal("0.00")),
+            )
+            .filter(Sale.user_id == current_user.id, Sale.customer_id.in_(cust_ids))
+            .group_by(Sale.customer_id)
+            .all()
+        )
+        customer_stats = {
+            cid: {"orders": int(cnt), "spent": total}
+            for cid, cnt, total in stats_rows
+        }
+    return render_template(
+        "customers/index.html",
+        customers=customers,
+        customer_stats=customer_stats,
+        pagination=pagination,
+        search=search,
+    )
 
 
 @customers_bp.route("/create", methods=["GET", "POST"])
@@ -84,8 +111,16 @@ def delete(customer_id: int):
         )
         return redirect(url_for("customers.index"))
 
+    cid = customer.id
     name = customer.name
     db.session.delete(customer)
+    log_audit_event(
+        action="customer.delete",
+        entity_type="customer",
+        user_id=current_user.id,
+        entity_id=cid,
+        details=f"Deleted customer '{name}'",
+    )
     db.session.commit()
     flash(f"Customer '{name}' deleted.", "info")
     return redirect(url_for("customers.index"))

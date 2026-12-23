@@ -1,4 +1,7 @@
-from flask import Blueprint, Response, jsonify, make_response, render_template, send_from_directory, current_app
+from flask import Blueprint, jsonify, make_response, render_template, send_from_directory, current_app
+from sqlalchemy import text
+
+from app.models import db
 
 pwa_bp = Blueprint("pwa", __name__)
 
@@ -7,6 +10,17 @@ pwa_bp = Blueprint("pwa", __name__)
 def health():
     """Lightweight health check endpoint for Render."""
     return jsonify({"status": "ok"}), 200
+
+
+@pwa_bp.route("/health/ready")
+def health_ready():
+    """Readiness check verifying database connectivity."""
+    try:
+        db.session.execute(text("SELECT 1"))
+        return jsonify({"status": "ready", "database": "ok"}), 200
+    except Exception:
+        db.session.rollback()
+        return jsonify({"status": "degraded", "database": "error"}), 503
 
 
 @pwa_bp.route("/manifest.webmanifest")

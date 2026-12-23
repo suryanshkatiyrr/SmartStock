@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
-from flask import abort
+from flask import abort, has_request_context, request
 from fpdf import FPDF
 from fpdf.enums import XPos, YPos
 from openpyxl import Workbook
@@ -12,6 +12,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from sqlalchemy import func
 
 from app.models import (
+    AuditLog,
     Category,
     Customer,
     Product,
@@ -35,6 +36,34 @@ def get_owned_or_404(model, record_id: int, user_id: int):
     if getattr(obj, "user_id", None) != user_id:
         abort(403)
     return obj
+
+
+def log_audit_event(
+    *,
+    action: str,
+    entity_type: str,
+    user_id: int | None = None,
+    entity_id: int | None = None,
+    details: str = "",
+    commit: bool = False,
+) -> AuditLog:
+    """Append an audit log record for security-sensitive or business-critical actions."""
+    ip_address = ""
+    if has_request_context():
+        ip_address = (request.remote_addr or "")[:64]
+
+    entry = AuditLog(
+        user_id=user_id,
+        action=action[:64],
+        entity_type=entity_type[:64],
+        entity_id=entity_id,
+        details=details[:2000] if details else "",
+        ip_address=ip_address,
+    )
+    db.session.add(entry)
+    if commit:
+        db.session.commit()
+    return entry
 
 
 def get_store_settings(user_id: int) -> StoreSetting:
@@ -168,6 +197,13 @@ def adjust_product_stock(
             reference=reference.strip() if reference else "",
         )
         db.session.add(movement)
+        log_audit_event(
+            action="stock.adjust",
+            entity_type="product",
+            user_id=user_id,
+            entity_id=product.id,
+            details=f"{movement_type} {delta:+d} ({previous_qty}->{new_qty}): {cleaned_reason}",
+        )
         db.session.commit()
         return movement
     except Exception:
@@ -294,6 +330,13 @@ def create_purchase_entry(
                 )
             )
 
+        log_audit_event(
+            action="purchase.create",
+            entity_type="purchase",
+            user_id=user_id,
+            entity_id=purchase.id,
+            details=f"{purchase.purchase_number} supplier={cleaned_supplier} total={purchase.total_cost}",
+        )
         db.session.commit()
         return purchase
     except Exception:
@@ -458,6 +501,13 @@ def create_sale_transaction(
             )
             db.session.add(movement)
 
+        log_audit_event(
+            action="sale.create",
+            entity_type="sale",
+            user_id=user_id,
+            entity_id=sale.id,
+            details=f"{sale.invoice_number} total={sale.total_amount} payment={sale.payment_method}",
+        )
         db.session.commit()
         return sale
     except Exception:
@@ -606,6 +656,13 @@ def process_sale_return(
         else:
             sale.payment_status = "Partially Returned"
 
+        log_audit_event(
+            action="sale.return",
+            entity_type="sale_return",
+            user_id=user_id,
+            entity_id=sale_return.id,
+            details=f"{return_number} on {sale.invoice_number} refund={sale_return.total_refund}",
+        )
         db.session.commit()
         return sale_return
     except Exception:

@@ -68,7 +68,7 @@ class RegisterForm(FlaskForm):
         "Password",
         validators=[
             DataRequired(message="Password is required."),
-            Length(min=6, max=128, message="Password must be at least 6 characters."),
+            Length(min=8, max=128, message="Password must be at least 8 characters."),
         ],
     )
     confirm_password = PasswordField(
@@ -244,7 +244,7 @@ class ProfilePasswordForm(FlaskForm):
     current_password = PasswordField("Current Password", validators=[Optional()])
     new_password = PasswordField(
         "New Password",
-        validators=[Optional(), Length(min=6, max=128, message="New password must be at least 6 characters.")],
+        validators=[Optional(), Length(min=8, max=128, message="New password must be at least 8 characters.")],
     )
     confirm_new_password = PasswordField(
         "Confirm New Password",

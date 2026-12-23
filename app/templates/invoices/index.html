@@ -38,7 +38,7 @@
 <div class="saas-card">
   <div class="saas-card-header">
     <div>
-      <h6 class="fw-bold mb-0">Generated Invoices ({{ invoices|length }})</h6>
+      <h6 class="fw-bold mb-0">Generated Invoices ({{ pagination.total }})</h6>
       <small class="text-muted">Print-ready receipts and PDF downloads</small>
     </div>
   </div>
@@ -94,5 +94,8 @@
       </tbody>
     </table>
   </div>
+  {% with pagination=pagination, endpoint='invoices.index' %}
+    {% include "_pagination.html" %}
+  {% endwith %}
 </div>
 {% endblock %}

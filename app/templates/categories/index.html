@@ -88,9 +88,10 @@
                   </span>
                 </td>
                 <td class="text-muted small">{{ cat.description or '—' }}</td>
+                {% set pcount = product_counts.get(cat.id, 0) %}
                 <td class="text-end tabular-nums">
                   <a href="{{ url_for('products.index', category_id=cat.id) }}" class="badge bg-light text-dark border text-decoration-none px-2 py-1">
-                    {{ cat.products.count() }} item{% if cat.products.count() != 1 %}s{% endif %}
+                    {{ pcount }} item{% if pcount != 1 %}s{% endif %}
                   </a>
                 </td>
                 <td class="text-end">

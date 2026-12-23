@@ -38,7 +38,7 @@
 <div class="saas-card">
   <div class="saas-card-header">
     <div>
-      <h6 class="fw-bold mb-0">Registered Customers ({{ customers|length }})</h6>
+      <h6 class="fw-bold mb-0">Registered Customers ({{ pagination.total }})</h6>
       <small class="text-muted">Customers with recorded purchases cannot be deleted to preserve invoice history</small>
     </div>
   </div>
@@ -72,10 +72,11 @@
             </td>
             <td class="tabular-nums">{{ cust.phone }}</td>
             <td class="text-muted">{{ cust.email or '—' }}</td>
+            {% set cstat = customer_stats.get(cust.id, {'orders': 0, 'spent': 0}) %}
             <td class="text-end tabular-nums">
-              <span class="badge bg-light text-dark border">{{ cust.orders_count }}</span>
+              <span class="badge bg-light text-dark border">{{ cstat.orders }}</span>
             </td>
-            <td class="text-end fw-bold text-primary tabular-nums">{{ currency }}{{ "{:,.2f}".format(cust.total_spent) }}</td>
+            <td class="text-end fw-bold text-primary tabular-nums">{{ currency }}{{ "{:,.2f}".format(cstat.spent) }}</td>
             <td class="text-end">
               <div class="d-inline-flex gap-1">
                 <a href="{{ url_for('customers.detail', customer_id=cust.id) }}" class="btn btn-icon btn-soft" data-bs-toggle="tooltip" title="Purchase History">
@@ -108,5 +109,8 @@
       </tbody>
     </table>
   </div>
+  {% with pagination=pagination, endpoint='customers.index' %}
+    {% include "_pagination.html" %}
+  {% endwith %}
 </div>
 {% endblock %}

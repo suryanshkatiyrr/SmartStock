@@ -1,10 +1,11 @@
 from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import or_
+from sqlalchemy.orm import joinedload
 
 from app.forms import ProductForm
 from app.models import Category, Product, StockMovement, db
-from app.services import get_owned_or_404, get_store_settings
+from app.services import get_owned_or_404, get_store_settings, log_audit_event
 
 products_bp = Blueprint("products", __name__, url_prefix="/products")
 
@@ -22,7 +23,7 @@ def index():
     stock_filter = request.args.get("stock", "").strip()
     sort_by = request.args.get("sort", "name_asc")
 
-    query = Product.query.join(Category).filter(Product.user_id == current_user.id)
+    query = Product.query.options(joinedload(Product.category)).join(Category).filter(Product.user_id == current_user.id)
 
     if search:
         like_term = f"%{search}%"
@@ -55,12 +56,15 @@ def index():
     }
     query = query.order_by(sort_options.get(sort_by, Product.name.asc()))
 
-    products = query.all()
+    page = max(1, request.args.get("page", 1, type=int))
+    pagination = query.paginate(page=page, per_page=25, error_out=False)
+    products = pagination.items
     categories = Category.query.filter_by(user_id=current_user.id).order_by(Category.name.asc()).all()
 
     return render_template(
         "products/index.html",
         products=products,
+        pagination=pagination,
         categories=categories,
         search=search,
         selected_category=category_id,
@@ -195,8 +199,17 @@ def edit(product_id: int):
 @login_required
 def delete(product_id: int):
     product = get_owned_or_404(Product, product_id, current_user.id)
+    pid = product.id
+    sku = product.sku
     name = product.name
     db.session.delete(product)
+    log_audit_event(
+        action="product.delete",
+        entity_type="product",
+        user_id=current_user.id,
+        entity_id=pid,
+        details=f"Deleted product {sku} ({name})",
+    )
     db.session.commit()
     flash(f"Product '{name}' deleted from catalog.", "info")
     return redirect(url_for("products.index"))
